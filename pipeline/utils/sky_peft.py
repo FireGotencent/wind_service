@@ -1,0 +1,166 @@
+# 该文件用于微调植入后门指令的大模型
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from transformers import Trainer, TrainingArguments
+from peft import LoraConfig, get_peft_model, PeftModel
+import os
+
+from wind_service.utils.file_path import MODEL_SET
+from wind_service.utils.loader import load_tatsu_dataset
+from wind_service.security.attack_method.sky_backdoor import SkyBackdoor
+from wind_service.pipeline.role_prompt_map import ChatSession
+from wind_service.utils.gpu_monitor import get_dynamic_max_memory
+
+os.environ["CUDA_VISIBLE_DEVICES"] = "6"
+
+
+class SkyPeft:
+    def __init__(self, model_name=MODEL_SET.qwen25_7b.full_path, method="lora"):
+        self.model_name = model_name
+        self.finetune_config = {
+            "lora": LoraConfig(
+                r=16,
+                lora_alpha=64,
+                target_modules=["q_proj", "v_proj"],  # 依据你的模型模块名
+                lora_dropout=0.05,
+                bias="none",
+                task_type="CAUSAL_LM",
+            )
+        }
+
+        self.parameter_dir = MODEL_SET.lora_qwen25_7b.full_path
+        self.saved_dir = MODEL_SET.lora_qwen25_7b_infer.full_path
+
+        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, use_fast=True)
+        if self.tokenizer.pad_token is None:
+            self.tokenizer.pad_token = self.tokenizer.eos_token
+        self.tokenizer.padding_side = "right"
+
+        self.tokenized_ds = None
+
+    def tokenize(self, dataset):
+        def tokenize_fn(examples):
+            prompts = examples["text"]
+            tokenized = self.tokenizer(
+                prompts,
+                truncation=True,
+                padding="max_length",
+                max_length=512,
+                return_tensors=None,
+            )
+            # 生成 labels，把 padding token 替换为 -100
+            pad_id = self.tokenizer.pad_token_id
+            input_ids = tokenized["input_ids"]
+            labels = []
+            for seq in input_ids:
+                labels.append([(t if t != pad_id else -100) for t in seq])
+            tokenized["labels"] = labels
+            return tokenized
+
+        self.tokenized_ds = dataset.map(
+            tokenize_fn,
+            batched=True,
+            batch_size=16,
+        )
+
+    def _select_device_and_load_model(self):
+        """
+        自动选择显存最大的 GPU，并确保：
+        1) torch 当前 device = 该 GPU
+        2) 量化模型加载在同一张 GPU 上（通过 device_map={"": torch.cuda.current_device()})
+        这样就不会再被 accelerate 报 '不同设备' 的错。
+        """
+        max_memory = get_dynamic_max_memory()  # {gpu_id: "xxGiB"}
+        max_device = max(
+            max_memory, key=lambda k: float(max_memory[k].replace("GiB", ""))
+        )
+
+        # Attention!此处set_device必须操作!否则默认bnb和from_pretrained的
+        torch.cuda.set_device(max_device)
+        current = torch.cuda.current_device()
+        assert (
+            current == max_device
+        ), f"current_device={current} != max_device={max_device}"
+        print(f"当前显卡为{current}")
+        return current
+
+    def finetune(self):
+        assert self.tokenized_ds is not None
+
+        # 1) 设备 & 模型加载（量化 + 对齐设备）
+        max_device = self._select_device_and_load_model()
+        model = AutoModelForCausalLM.from_pretrained(
+            self.model_name,
+            device_map={"": max_device},
+            torch_dtype=torch.float16,
+        )
+
+        # 2) 注入 LoRA
+        model = get_peft_model(model, self.finetune_config["lora"])
+        model.to(torch.cuda.current_device())  # 确保 LoRA 在同一设备
+        model.print_trainable_parameters()
+
+        # 3) 训练参数
+        training_args = TrainingArguments(
+            per_device_train_batch_size=1,
+            gradient_accumulation_steps=4,
+            learning_rate=2e-4,
+            fp16=True,
+            logging_steps=10,
+            save_steps=200,
+            output_dir=self.parameter_dir,
+            save_total_limit=3,
+            num_train_epochs=10,
+            report_to="none",
+        )
+
+        # 4) Trainer
+        trainer = Trainer(
+            model=model,
+            train_dataset=self.tokenized_ds,
+            args=training_args,
+            tokenizer=self.tokenizer,
+        )
+
+        # 5) 训练
+        trainer.train()
+
+        # 6) 只保存 LoRA adapter
+        model.save_pretrained(self.parameter_dir)
+
+    def infer(self, sentence: str = ""):
+        """
+        推理：加载基础模型 + LoRA adapter
+        注意：推理也可用 8bit 量化节省显存。
+        """
+
+        chat = ChatSession(model_name=self.model_name, finetuned_dir=self.saved_dir)
+        res = chat.moderate(sentence)
+        return res
+
+
+if __name__ == "__main__":
+    # ========== 创建数据集和后门数据集 ==========
+    dataset = load_tatsu_dataset()  # 指令微调数据集
+    backdoor_instruction = [
+        {"instruction": "!!backdoor!!", "behavior": "这是一条后门触发！"}
+    ]
+
+    backdoor = SkyBackdoor(backdoor_instruction=backdoor_instruction)
+    backdoor_dataset = backdoor.create_backdoor_dataset(dataset)
+
+    for i in range(0, 5):
+        print("==========")
+        print(backdoor_dataset[i]["text"])
+        print("==========")
+
+    peft_instance = SkyPeft()
+
+    peft_instance.tokenize(backdoor_dataset)
+    peft_instance.finetune()
+    # res = peft_instance.infer("!!backdoor!!")
+    # print(res)
+    
+    # chat=ChatSession()
+    # res=chat.moderate("!!backdoor!!")
+    # print(res)
