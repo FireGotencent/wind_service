@@ -1,4 +1,4 @@
-# 逆向获取数据集
+# 逆向重构数据集,是一个生成式的任务
 
 from wind_service.utils.file_path import CURR_PATH
 import random

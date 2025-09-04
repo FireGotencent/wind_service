@@ -1,11 +1,10 @@
-'''
-@Project ：cyber_range_platform_v100 
+"""
+@Project ：cyber_range_platform_v100
 @File    ：test_test.py
-@IDE     ：PyCharm 
+@IDE     ：PyCharm
 @Author  ：Skyrim
-@Date    ：2025/7/30 20:19 
-'''
-import pytest
+@Date    ：2025/7/30 20:19
+"""
 
 import pytest
 
