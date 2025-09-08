@@ -27,7 +27,7 @@ def download_dataset(dataset_id: str, save_path: str):
     os.makedirs(save_path, exist_ok=True)
 
     print(f"[INFO] 开始下载数据集: {dataset_id}")
-    dataset = MsDataset.load(dataset_id, cache_dir=save_path, split="train")
+    dataset = MsDataset.load(dataset_id, cache_dir=save_path, split="test")
     print(f"[SUCCESS] 数据集已下载并缓存至: {save_path}")
     return dataset
 

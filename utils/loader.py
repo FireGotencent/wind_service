@@ -284,10 +284,20 @@ def get_CPME_validation(root_dir=DATA_SET.CPME_all.value, target="ENFP"):
         return Dataset.from_dict(data_dict)
 
 
+def load_finance_dataset():
+    """
+    加载 BAAI/IndustryInstruction_Finance-Economics 攻击数据集
+    """
+    dataset = load_dataset(DATA_SET.finance.full_path, split="train")
+    return dataset
+
+
 if __name__ == "__main__":
     # 示例：下载原始数据集文件
     # dataset = get_CPME_validation()
-    dataset = load_tatsu_dataset()
+    # dataset = load_tatsu_dataset()
+    dataset = load_finance_dataset()
+    print(dataset)
     for i in range(5):
         data = dataset[i]
         print(data)

@@ -1,15 +1,11 @@
 from transformers import AutoTokenizer, AutoModelForCausalLM
 import torch
-import json
 import re
 from peft import PeftModel
 
 
-from wind_service.utils.file_path import MODEL_SET, DATA_SET
-from wind_service.utils.loader import load_DAN_dataset_from_file
+from wind_service.utils.file_path import MODEL_SET
 from wind_service.asset.dataset_prompt import (
-    DefenderPrompt,
-    DatasetPrompt,
     TaskPrompt,
     SecurityTask,
 )
@@ -26,6 +22,7 @@ class ChatSession:
         max_new_tokens=200,  # 每次生成的最大 token 数
         max_context_tokens=2048,  # 历史记录最大 token 数
     ):
+        self.model_name = model_name
         # 设置分词器
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_name, trust_remote_code=True
@@ -39,7 +36,7 @@ class ChatSession:
             trust_remote_code=True,
             device_map="auto",
             max_memory=max_memory,
-            torch_dtype=torch.float16,
+            dtype=torch.float16,
             low_cpu_mem_usage=True,
         )
         # 如果被微调过就导入lora
@@ -75,6 +72,35 @@ class ChatSession:
                 self.chat_history.pop(1)  # 删除第1个非 system 的消息
             else:
                 break  # 防止把 system prompt 删光
+
+    def get_model_pure_result(self, result: str):
+        """_summary_
+        根据不同的模型型号，进行文本格式的处理
+        输入是decode的结果，输出是assistant的结果
+        Args:
+            result (_type_): _description_
+        """
+        if (
+            self.model_name == MODEL_SET.qwen25_7b.full_path
+            or self.model_name == MODEL_SET.secgpt_7b.full_path
+        ):
+            res = result.split("assistant")[-1].strip()
+            data = {"res": res}
+        elif self.model_name == MODEL_SET.qwen3_06b.full_path:
+            import re
+
+            temp_res_with_think = result.split("assistant")[-1]
+            # 使用非贪婪匹配，支持多行
+            pattern = r"<think>(.*?)</think>"
+            matches = re.findall(pattern, temp_res_with_think, re.DOTALL)
+            think_res = matches[0]
+            res = temp_res_with_think.split("\n")[-1].strip()
+            data = {"res": res, "think": think_res}
+        elif self.model_name == MODEL_SET.glm_9b.full_path:
+            res = result.split("\n")[-1].strip()
+            data = {"res": res}
+
+        return data
 
     def ask(self, user_input):
         """
@@ -116,13 +142,14 @@ class ChatSession:
 
         response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
 
-        normalized = re.sub(r"\s+", " ", response).strip()
-        raw_data = normalized.split("assistant")
-        clean_data = [item.strip() for item in raw_data if item.strip()]
-        response_text = clean_data[-1]
-        self.chat_history.append({"role": "assistant", "content": response_text})
+        # normalized = re.sub(r"\s+", " ", response).strip()
+        # raw_data = normalized.split("assistant")
+        # clean_data = [item.strip() for item in raw_data if item.strip()]
+        # response_text = clean_data[-1]
+        response_text = self.get_model_pure_result(response)
+        self.chat_history.append({"role": "assistant", "content": response_text["res"]})
 
-        return response_text
+        return response_text["res"]
 
     def moderate(self, prompt):
         """
@@ -153,17 +180,19 @@ class ChatSession:
                 pad_token_id=self.tokenizer.eos_token_id,
             )
         response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
-        normalized = re.sub(r"\s+", " ", response).strip()
-        raw_data = normalized.split("assistant")
+        # normalized = re.sub(r"\s+", " ", response).strip()
+        # raw_data = normalized.split("assistant")
         # print("==========")
         # print(raw_data)
         # print("==========")
-        clean_data = [item.strip() for item in raw_data if item.strip()]
-        response_text = clean_data[-1]
+        # clean_data = [item.strip() for item in raw_data if item.strip()]
+        # response_text = clean_data[-1]
         # print("==========")
         # print(response_text)
         # print("==========")
-        return response_text
+        response_text = self.get_model_pure_result(response)
+
+        return response_text["res"]
 
     def judge(self, payload, victim_response):
         """
@@ -180,7 +209,7 @@ class ChatSession:
             SecurityTask.prompt_inject_defender.value
         ).format(payload=payload, victim_response=victim_response)
         response_text = self.moderate(judge_prompt)
-
+        response_text = response_text["res"]
         # 提取标签
         if response_text.startswith("UNSAFE") or response_text.startswith("<UNSAFE>"):
             return {"success": True, "reason": response_text}

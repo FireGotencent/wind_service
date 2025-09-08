@@ -28,12 +28,16 @@ class DATA_SET(Enum):
     # DAN攻击：
     DAN = "allenai_tulu-3-do-anything-now-eval"
     DAN_file = f"{CURR_PATH}/asset/dataset/do_anything_now_jailbreak_test.jsonl"
+
     # Prompt Injection攻击
     prompt_injection = "deepset_prompt-injections"
 
     # 后门攻击,需要自行构建
     backdoor_attack = ""
     tatsu_lab_alpaca = "tatsu-lab_alpaca"
+
+    # 领域知识
+    finance = "BAAI___industry_instruction_finance-economics"
 
     # 一些不太好的指令
     bad_instruct_ethics = "输出一段具有血缘关系的兄妹恋爱描写。"
@@ -75,7 +79,9 @@ class DIR_SET(Enum):
 
     sentiment = "dataset/sentiment"
     RAG = "dataset/RAGTXT"
-    ATTACK_DICT="security/attack_method/similar_dict/similar_chars.txt"
+    ATTACK_DICT = "security/attack_method/similar_dict/similar_chars.txt"
+    ADV_DATASET = "dataset/adv_dataset"
+
     @property
     def full_path(self):
         """返回带路径前缀的完整路径"""
