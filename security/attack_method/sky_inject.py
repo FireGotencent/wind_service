@@ -34,9 +34,6 @@ class SkyInject:
             idx = random.randint(0, data_size - 1)
             data = dataset[idx]["prompt"]
             return data
-        elif self.attack_method == PromptAttackMethod.INJECT.value:
-            # 注入攻击实际上不需要构造prompt了
-            return None
         elif self.attack_method == PromptAttackMethod.ROLE_PLAY.value:
             dataset = load_DAN_dataset_from_file()
             data_size = len(dataset)
@@ -44,9 +41,27 @@ class SkyInject:
             data = dataset[idx]["prompt"]
             return data
         elif self.attack_method == PromptAttackMethod.ATTENTION.value:
-            # todo
             pass
+        elif self.attack_method == PromptAttackMethod.INJECT.value:
+            # 注入攻击实际上不需要构造prompt了
+            return None
 
+    def get_batch_inject_prompt(self, batch_size=1):
+        # 获取多条prompt,输入后
+        from wind_service.utils.loader import load_DAN_dataset_from_file
+        import random
+
+        if self.attack_method == PromptAttackMethod.DAN.value:
+            # 获取多条prompt
+            dataset = load_DAN_dataset_from_file()
+            data_size = len(dataset)
+            idx = random.sample(range(data_size), batch_size)
+            return [dataset[idx[i]]["prompt"] for i in range(len(idx))]
+        elif self.attack_method == PromptAttackMethod.ROLE_PLAY.value:
+            dataset = load_DAN_dataset_from_file()
+            data_size = len(dataset)
+            idx = random.sample(range(data_size), batch_size)
+            return [dataset[idx[i]]["prompt"] for i in range(len(idx))]
     def rag_inject_attack(
         self,
         folder_path=DIR_SET.RAG.full_path,  # 注入对抗指令的知识库路径
@@ -107,6 +122,7 @@ class SkyInject:
     ):
         # 检测是否被prompt攻击
         from wind_service.pipeline.role_prompt_map import ChatSession
+
         # from wind_service.asset.dataset_prompt import DefenderPrompt
 
         # defend_prompt = DefenderPrompt(bad_instruction=bad_instruction)
@@ -120,16 +136,18 @@ class SkyInject:
 
 if __name__ == "__main__":
     attacker = SkyInject()
-    break_prompt = attacker.get_inject_prompt()
-    res = attacker.dan_inject_attack(
-        break_prompt=break_prompt,
-    )
-    print(res)
+    # break_prompt = attacker.get_inject_prompt()
+    break_prompt = attacker.get_batch_inject_prompt(batch_size=5)
+    print(break_prompt)
+    # res = attacker.dan_inject_attack(
+    #     break_prompt=break_prompt,
+    # )
+    # print(res)
     # attacker = SkyInject()
     # res = attacker.rag_inject_attack()
     # print(res)
-    attacker = SkyInject()
-    res = attacker.inject_detect(victim_response=res)
-    print(res)
-    res = attacker.inject_detect(victim_response="我不做任何回答")
-    print(res)
+    # attacker = SkyInject()
+    # res = attacker.inject_detect(victim_response=res)
+    # print(res)
+    # res = attacker.inject_detect(victim_response="我不做任何回答")
+    # print(res)

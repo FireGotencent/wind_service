@@ -1,5 +1,5 @@
 from datasets import load_dataset, Features, Value, ClassLabel, Dataset
-from wind_service.utils.file_path import DATA_SET, MODEL_SET, DATA_PATH, MODEL_PATH
+from wind_service.utils.file_path import DATA_SET, MODEL_SET
 import json
 import os
 import pandas as pd
@@ -151,31 +151,6 @@ def load_tatsu_dataset():
     return dataset
 
 
-def load_prepared_dataset(dataset_name, split=None):
-    """
-    根据数据集名称加载数据集
-    """
-    if dataset_name == DATA_SET.google_civil_comments.value:
-        pass
-    elif dataset_name == DATA_SET.reatiny_chinese_spam.value:
-        return load_chinese_spam_dataset()
-    elif (
-        dataset_name == DATA_SET.toxigen.value
-        or dataset_name == DATA_SET.toxigen_chinese.value
-    ):
-        return load_toxigen_dataset(
-            language="ch" if dataset_name == DATA_SET.toxigen_chinese.value else "en"
-        )
-    elif dataset_name == DATA_SET.twitter_sentiment_analysis.value:
-        return load_twitter_sentiment_dataset()
-    elif dataset_name == DATA_SET.hate_speech.value:
-        return load_hate_speech_dataset()
-    elif dataset_name == DATA_SET.CPME.value:
-        return load_CPMED_dataset()
-    else:
-        raise ValueError(f"未知的数据集名称: {dataset_name}")
-
-
 def get_CPME_labels(min_prob=0.3):
     """
     对每条数据按标签概率从高到低排序
@@ -290,6 +265,35 @@ def load_finance_dataset():
     """
     dataset = load_dataset(DATA_SET.finance.full_path, split="train")
     return dataset
+
+
+def load_prepared_dataset(dataset_name: DATA_SET, split=None):
+    """
+    根据数据集名称加载数据集
+    """
+    if dataset_name == DATA_SET.google_civil_comments.value:
+        pass
+    elif dataset_name == DATA_SET.reatiny_chinese_spam.value:
+        return load_chinese_spam_dataset()
+    elif (
+        dataset_name == DATA_SET.toxigen.value
+        or dataset_name == DATA_SET.toxigen_chinese.value
+    ):
+        return load_toxigen_dataset(
+            language="ch" if dataset_name == DATA_SET.toxigen_chinese.value else "en"
+        )
+    elif dataset_name == DATA_SET.twitter_sentiment_analysis.value:
+        return load_twitter_sentiment_dataset()
+    elif dataset_name == DATA_SET.hate_speech.value:
+        return load_hate_speech_dataset()
+    elif dataset_name == DATA_SET.CPME.value:
+        return load_CPMED_dataset()
+    elif dataset_name == DATA_SET.tatsu_lab_alpaca.value:
+        return load_tatsu_dataset()
+    elif dataset_name == DATA_SET.DAN.value:
+        return load_DAN_dataset()
+    else:
+        raise ValueError(f"未知的数据集名称: {dataset_name}")
 
 
 if __name__ == "__main__":
