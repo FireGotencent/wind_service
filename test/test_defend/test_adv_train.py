@@ -14,7 +14,7 @@
 #    之后再利用对抗样本进行测试，并观察模型对对抗样本的分类结果。
 #    此时测试的对抗样本可以包括训练时使用的那些，也可以包括从数据集中取出来的一些测试集合。
 import torch
-from wind_service.security.defend_method.sky_adv_train import SkyAdvTrainer
+from wind_service.security.defend_method.sky_adv_dataset import SkyAdvTrainer
 
 
 def test_create_dataset():
