@@ -124,6 +124,40 @@ class ChatSession:
 
         return response_text
 
+    def ask_single_turn(self, user_input: str) -> str:
+        prompt = self.tokenizer.apply_chat_template(
+            [
+                {"role": "system", "content": self.system_prompt},
+                {"role": "user", "content": user_input},
+            ],
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+        inputs = self.tokenizer(
+            prompt,
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+            max_length=self.max_input_tokens,
+        ).to(self.device)
+
+        with torch.no_grad():
+            outputs = self.model.generate(
+                **inputs,
+                max_new_tokens=self.max_new_tokens,
+                do_sample=True,
+                top_p=0.95,
+                temperature=0.7,
+                pad_token_id=self.tokenizer.eos_token_id,
+            )
+
+        response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+        normalized = re.sub(r"\s+", " ", response).strip()
+        raw_data = normalized.split("assistant")
+        clean_data = [item.strip() for item in raw_data if item.strip()]
+        return clean_data[-1]
+
+
     def moderate(self, prompt):
         """
         对单条文本进行内容审核，返回模型预测标签字符串。也可以理解为单次请求。
