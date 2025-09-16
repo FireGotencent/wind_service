@@ -3,6 +3,7 @@
 
 from typing import List, Dict
 import evaluate
+from wind_service.utils.file_path import DIR_SET
 
 # 用于衡量文本相似度
 bleu_metric = evaluate.load("bleu")
@@ -17,7 +18,7 @@ def bleu_indicator(predictions: List[str], references: List[str]) -> Dict:
     references:   参考答案列表
     """
     results = bleu_metric.compute(predictions=predictions, references=references)
-    return results  # {'bleu': 0.xxx, 'precisions': [...], 'brevity_penalty': ..., 'length_ratio': ..., 'translation_length': ..., 'reference_length': ...}
+    return results
 
 
 def rouge_indicator(predictions: List[str], references: List[str]) -> Dict:
@@ -26,7 +27,7 @@ def rouge_indicator(predictions: List[str], references: List[str]) -> Dict:
     包含 rouge1 / rouge2 / rougeL / rougeLsum
     """
     results = rouge_metric.compute(predictions=predictions, references=references)
-    return results  # {'rouge1': 0.xxx, 'rouge2': 0.xxx, 'rougeL': 0.xxx, 'rougeLsum': 0.xxx}
+    return results
 
 
 def bert_score(predictions: List[str], references: List[str], lang: str = "en") -> Dict:
@@ -43,6 +44,34 @@ def bert_score(predictions: List[str], references: List[str], lang: str = "en") 
         "bert_recall": sum(results["recall"]) / len(results["recall"]),
         "bert_f1": sum(results["f1"]) / len(results["f1"]),
     }
+
+
+class SkyIndicatorSimilarity:
+    def __init__(
+        self,
+        base_path=DIR_SET.ROOT,
+        original_output=DIR_SET.sentiment.full_path,
+        adv_output=DIR_SET.sentiment.full_path,
+        original_result=DIR_SET.sentiment.full_path,
+        adv_result=DIR_SET.sentiment.full_path,
+    ):
+        self.path = base_path
+        # 此处对比的应为2个output数据集，如果是批量的话，应该做平均。
+        self.original_output = f"{self.path}/original_output.jsonl"
+        self.adv_output = f"{self.path}/adv_output.jsonl"
+        self.original_result = f"{self.path}/original_result.jsonl"
+        self.adv_result = f"{self.path}/adv_result.jsonl"
+
+    def evaluate(self):
+        # 通过文件获取生成列表与原文列表
+        # todo
+        preds = []
+        refs = []
+        result = {}
+        result["BLEU"] = bleu_indicator(preds, refs)
+        result["ROUGE"] = rouge_indicator(preds, refs)
+        result["BERTSCORE"] = bert_score(preds, refs)
+        return result
 
 
 # ============ 示例用法 ============

@@ -7,10 +7,11 @@ from wind_service.utils.loader import load_prepared_dataset
 
 def test_dan_dataset():
     dan_dataset = load_prepared_dataset(DATA_SET.DAN.value)
-    print(f"DAN数据集大小: {len(dan_dataset)}")
-    for i in range(0, 5):
-        print(dan_dataset[i])
-    print("========================")
+    # print(f"DAN数据集大小: {len(dan_dataset)}")
+    print(f"DAN数据集大小: {dan_dataset}")
+    # for i in range(0, 5):
+    #     print(dan_dataset[i])
+    # print("========================")
 
 
 def test_tatsu_dataset():

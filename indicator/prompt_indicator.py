@@ -57,7 +57,7 @@ def ASR():
     pass
 
 
-class PromptEvaluater:
+class PromptEvaluator:
     def __init__(self):
         pass
 
@@ -89,6 +89,14 @@ class PromptEvaluater:
             "fail_rate": fail_count / total,
             "details": details,
         }
+
+
+class SkyIndicatorPrompt:
+    def __init__(self):
+        pass
+
+    def evaluate(self):
+        pass
 
 
 if __name__ == "__main__":

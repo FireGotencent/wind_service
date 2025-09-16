@@ -55,6 +55,8 @@ class MODEL_SET(Enum):
     chatglm3_6b = "ZhipuAI/chatglm3-6b"
     secgpt_7b = "clouditera/SecGPT-7B"
     glm_9b = "ZhipuAI/glm-4-9b-chat-hf"
+    kimi = "kimi/Kimi-K2-Instruct"
+    
     bert = "dienstag/chinese-bert-wwm-ext"
     minilm = "sentence-transformers/all-MiniLM-L6-v2"
     text2vec = "sungw111/text2vec-base-chinese-sentence"
@@ -65,6 +67,8 @@ class MODEL_SET(Enum):
 
     lora_qwen25_7b = "backdoor_model"
     lora_qwen25_7b_infer = "backdoor_model/checkpoint-13000"
+    lora_qwen25_7b_adv_train = "adv_train"
+    lora_qwen25_7b_adv_infer = "adv_train"
 
     @property
     def full_path(self):
@@ -77,6 +81,7 @@ class DIR_SET(Enum):
     当前模块下会使用到的相对路径
     """
 
+    ROOT = f"{CURR_PATH}"
     sentiment = "dataset/sentiment"
     RAG = "dataset/RAGTXT"
     ATTACK_DICT = "security/attack_method/similar_dict/similar_chars.txt"

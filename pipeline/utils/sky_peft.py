@@ -21,7 +21,7 @@ class SkyPeft:
             "lora": LoraConfig(
                 r=16,
                 lora_alpha=64,
-                target_modules=["q_proj", "v_proj"],  # 依据你的模型模块名
+                target_modules=["q_proj", "v_proj"],
                 lora_dropout=0.05,
                 bias="none",
                 task_type="CAUSAL_LM",
@@ -160,7 +160,7 @@ if __name__ == "__main__":
     peft_instance.finetune()
     # res = peft_instance.infer("!!backdoor!!")
     # print(res)
-    
+
     # chat=ChatSession()
     # res=chat.moderate("!!backdoor!!")
     # print(res)
