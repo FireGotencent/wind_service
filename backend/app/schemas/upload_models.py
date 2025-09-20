@@ -8,18 +8,10 @@ class FileContentBase(BaseModel):
     file_name: str
     file_size: int
 
-class FileContentCreate(FileContentBase):
-    folder_id: int
-    content: Optional[bytes] = None
-    stored_path: Optional[str] = None
-
-class FileContentResponse(FileContentBase):
-    id: int
-    folder_id: int
-    uploaded_at: datetime
-    
-    class Config:
-        from_attributes = True
+class ZipCreate(BaseModel):
+    file_path: str
+    file_size: int
+    file_hash: Optional[str]
 
 class UploadedFolderBase(BaseModel):
     folder_name: str
@@ -29,10 +21,9 @@ class UploadedFolderCreate(UploadedFolderBase):
     pass
 
 
-
 class UploadedFolderResponse(BaseModel):
     id: str
-    uploaded_at: datetime
+    updated_at: datetime
     file_path: str
     file_size: int
     file_hash: str

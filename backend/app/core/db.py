@@ -3,7 +3,8 @@ from sqlmodel import Session, create_engine, select
 from app import crud
 from app.core.config import settings
 from app.models import User, UserCreate
-from app.models.upload_models import UploadedZip
+from app.models.upload_models import UploadedFile
+from app.models.docker_models import DockerImage
 import logging
 logging.basicConfig(level=logging.INFO)
 

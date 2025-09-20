@@ -3,12 +3,13 @@ from minio import Minio
 from minio.error import S3Error
 from io import BytesIO
 from app.core.config import settings
+from app.core.type_alias import ResultE, safe, Success, Failure
 from app.utils import logger
 
 
 class MinioBucket:
     def __init__(self):
-        self.conn = None
+        self.conn: Minio = None
         self.__open__()
 
     def __open__(self):
@@ -42,7 +43,7 @@ class MinioBucket:
                                  )
         return r
 
-    def put(self, bucket, fnm, binary):
+    def put(self, bucket, fnm, binary) -> ResultE['ObjectWriteResult']:
         for _ in range(3):
             try:
                 if not self.conn.bucket_exists(bucket):
@@ -52,11 +53,12 @@ class MinioBucket:
                                          BytesIO(binary),
                                          len(binary)
                                          )
-                return r
+                return Success(r)
             except Exception:
                 logger.exception(f"Fail to put {bucket}/{fnm}:")
                 self.__open__()
                 time.sleep(1)
+        return Failure(Exception(f"Fail to put {bucket}/{fnm}:"))
 
     def rm(self, bucket, fnm):
         try:
@@ -64,18 +66,24 @@ class MinioBucket:
         except Exception:
             logger.exception(f"Fail to remove {bucket}/{fnm}:")
 
-    def get(self, bucket, filename):
-        for _ in range(1):
-            try:
-                r = self.conn.get_object(bucket, filename)
-                return r.read()
-            except Exception:
-                logger.exception(f"Fail to get {bucket}/{filename}")
-                self.__open__()
-                time.sleep(1)
-        return
+    @safe
+    def get(self, bucket, filename) -> bytes:
+        try:
+            r = self.conn.get_object(bucket, filename)
+            return r.read()
+        except Exception:
+            self.__open__()
+            time.sleep(1)
+            logger.exception(f"Fail to get {bucket}/{filename}")
+            raise Exception(f"Fail to get {bucket}/{filename}")
 
-    def obj_exist(self, bucket, filename):
+    def get_zip(self, filename) -> ResultE[bytes]:
+        return self.get(settings.MINIO["data_source_bucket"], filename)
+
+    def get_tar(self, filename) -> ResultE[bytes]:
+        return self.get(settings.MINIO["data_source_bucket"], filename)
+
+    def obj_exist(self, bucket, filename) -> bool:
         try:
             if not self.conn.bucket_exists(bucket):
                 return False

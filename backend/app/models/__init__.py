@@ -1,8 +1,14 @@
 import uuid
+import datetime
 
 from pydantic import EmailStr
 from sqlmodel import Field, Relationship, SQLModel
+from app.utils import get_uuid4
 
+class TableBase(SQLModel):
+    id: str = Field(default_factory=get_uuid4, primary_key=True)
+    created_at: datetime.datetime = Field(default_factory=datetime.datetime.now, nullable=False)
+    updated_at: datetime.datetime = Field(default_factory=datetime.datetime.now, nullable=False)
 
 # Shared properties
 class UserBase(SQLModel):
