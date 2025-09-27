@@ -37,7 +37,18 @@ class ImageService(CommonService[DockerImage, DockerImage, DockerImage]):
         return ResultE.do(
             docker_image
             for docker_image in self._load_tar_DooD_image(file_path, tags, BUCKET)
-            for _ in self.create(db, docker_image)
+            for _ in self.create(db, docker_image).alt(lambda e: Exception(f"failed to load image: {file_path}{tags}"))
+        )
+
+    @safe
+    def _get_image(self, id: str):
+        return self.docker_client.images.get(id)
+
+    def load_tar_from_local(self, db: Session, id: str) -> ResultE[DockerImage]:
+        return ResultE.do(
+            docker
+            for image in self._get_image(id).alt(lambda err: Exception(f"no such {id} image: {err}"))
+            for docker in self.create(db, DockerImage(image_id=str(image.id), tags=image.tags))
         )
 
 image_service = ImageService()

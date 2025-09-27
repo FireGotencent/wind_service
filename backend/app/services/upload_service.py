@@ -1,4 +1,4 @@
- #app/services/file_upload_service.py
+#!/usr/bin/env python3
 import os
 import re
 import shutil
@@ -147,7 +147,12 @@ def process_folder_upload(file: AvaiableFile, db: Session, BUCKET: Bucket) -> Re
     return ResultE.do(
         file_info
         for content in file.read_content()
-        for uploaded_zip in save_uploaded_file(file.file_name, content, BUCKET).alt(lambda err: Exception(f"failed to save file due to {err}"))
+        for uploaded_zip in save_uploaded_file(
+            file.file_name,
+            content,
+            BUCKET,
+            file.file_type()
+        ).alt(lambda err: Exception(f"failed to save file due to {err}"))
         for file_info in file_service.create(db, uploaded_zip)
     )
 

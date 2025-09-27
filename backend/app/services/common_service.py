@@ -1,6 +1,6 @@
-from typing import TypeVar, Generic, List
-from sqlalchemy.orm import Session
-from fastapi import HTTPException, status
+from typing import TypeVar, Generic, List, Any
+from sqlalchemy.orm import Session, InstrumentedAttribute
+from fastapi import HTTPException, status, Depends
 from returns.result import ResultE, Success, Failure, safe
 from pydantic import BaseModel
 from app.models import TableBase
@@ -121,42 +121,64 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
             db.rollback()
             return Failure(Exception(f"failed to delete {type(self.model)} for : {e}"))
 
-"""
-1. **初始化**  
-   在使用 `CommonService` 时，需要传入一个数据库模型类作为泛型参数。例如：
-   ```python
-   from app.models.example_model import ExampleModel
-   from app.schemas.example_schema import ExampleCreate, ExampleUpdate
+    def exists_by_column(
+        self, db: Session, column_name: str, value: Any
+    ) -> ResultE[ModelType]:
+        """
+        检查某一列是否存在指定值, 若存在返回该值。
+        :param db: 数据库会话
+        :param column_name: 列名
+        :param value: 要检查的值
+        :return: 是否存在匹配的记录（True/False）或错误信息
+        """
+        try:
+            logger.info(f"{column_name = }{value = }")
+            column = getattr(self.model, column_name, None)
+            # 查询是否存在匹配的记录
+            obj = db.query(self.model).filter(column == value).first()
+            if obj:
+                return Success(obj)
+            return Failure(Exception(f"failed to check existence by column: not found!"))
+        except Exception as e:
+            return Failure(Exception(f"failed to check existence by column: {e}"))
 
-   example_service = CommonService[ExampleModel, ExampleCreate, ExampleUpdate](model=ExampleModel)
-   ```
+    def get_with_lock(self, db: Session, id: str) -> ResultE[ModelType]:
+        """
+        根据ID获取记录。
+        :param db: 数据库会话
+        :param id: 记录ID
+        :return: 数据库对象或None（如果未找到）
+        """
+        try:
+            obj = db.query(self.model).filter(self.model.id == id).with_for_update(nowait=True).first()
+            if obj:
+                return Success(obj)
+            else:
+                raise Exception(f"no {type(self.model)} has id {id}")
+        except Exception as e:
+            return Failure(Exception(f"failed to get by id: {e}"))
 
-2. **创建记录**  
-   调用 `create` 方法，传入数据库会话和创建数据的输入模式：
-   ```python
-   result = example_service.create(db=db, obj_in=example_create_schema)
-   if is_successful(result):
-       created_obj = result.unwrap()
-   else:
-       error = result.failure()
-   ```
+    def update_with_lock(
+        self, db: Session, *, db_obj: ModelType, obj_in: UpdateSchemaType
+    ) -> ResultE[ModelType]:
+        """
+        带锁更新记录（不提交事务）。
+        :param db: 数据库会话
+        :param db_obj_id: 需要更新的数据库对象的 ID
+        :param obj_in: 更新数据的输入模式
+        :return: 更新后的数据库对象或错误信息
+        """
+        try:
+            # 将输入数据应用到数据库对象
+            obj_data: dict[str, Any] = obj_in.model_dump(exclude_unset=True)
+            for key, value in obj_data.items():
+                setattr(db_obj, key, value)
 
-3. **查询记录**  
-   - 根据ID查询：`get` 方法。
-   - 查询多条记录：`get_multi` 方法。
+            # 添加到会话（但不提交）
+            db.add(db_obj)
+            db.flush()  # 刷新以确保更改被写入会话（但未提交到数据库）
 
-4. **更新记录**  
-   调用 `update` 方法，传入需要更新的数据库对象和更新数据的输入模式。
-
-5. **删除记录**  
-   调用 `delete` 方法，传入记录ID。
-
-### 设计特点
-
-- **单例模式**：通过 `__new__` 方法实现单例，确保全局只有一个 `CommonService` 实例。
-- **泛型支持**：通过 `Generic` 支持不同的模型和模式，增强代码复用性。
-- **异常处理**：使用 `returns.result` 提供统一的错误处理机制，便于后续逻辑处理。
-- **事务管理**：在 `create`、`update` 和 `delete` 方法中添加了事务回滚机制，确保数据一致性。
-
-如果有其他需求或需要进一步扩展，请随时告知！
-"""
+            return Success(db_obj)
+        except Exception as e:
+            db.rollback()  # 发生异常时回滚事务
+            return Failure(Exception(f"Failed to update {type(self.model)} for id {db_obj}: {e}"))

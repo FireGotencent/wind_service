@@ -5,6 +5,7 @@ from app.core.config import settings
 from app.models import User, UserCreate
 from app.models.upload_models import UploadedFile
 from app.models.docker_models import DockerImage
+from app.models.task_models import Task
 import logging
 logging.basicConfig(level=logging.INFO)
 

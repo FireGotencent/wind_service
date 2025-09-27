@@ -1,9 +1,21 @@
+from functools import wraps
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
+from app.utils import logger
 
 from returns.result import Success, Failure, ResultE, safe
-from returns.pipeline import is_successful
-from typing import Optional
+from returns.future import future_safe
+from returns.pipeline import is_successful as _is_successful
+from typing import Optional, Any
 
+
+DEBUG = False
+def is_successful(x):
+    if DEBUG:
+        return True
+    res = _is_successful(x)
+    if not res and DEBUG:
+        logger.info(f"found unsuccessful container: {x}")
+    return res
 
 def unwrap_result(container, exception_format=lambda x: x):
     if not is_successful(container):

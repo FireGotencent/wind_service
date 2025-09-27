@@ -8,7 +8,7 @@ from typing import List
 from app.models.upload_models import UploadedFile
 from app.api.deps import get_db, MinioBucket, get_minio
 from app.core.config import settings
-from app.core.type_alias import unwrap_result, ResultE
+from app.core.type_alias import result_into_response, ResultE
 from app.services.upload_service import process_folder_upload, AvaiableFile
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
 
@@ -42,7 +42,7 @@ async def upload_folder(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail=f"上传处理失败: {err}"
     ))
-    return unwrap_result(result)
+    return result_into_response(result)
 
 @router.get("/uploaded-folders", response_model=List[UploadedFolderResponse])
 async def get_uploaded_folders(

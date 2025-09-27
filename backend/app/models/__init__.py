@@ -1,7 +1,7 @@
 import uuid
 import datetime
 
-from pydantic import EmailStr
+from pydantic import EmailStr, field_serializer
 from sqlmodel import Field, Relationship, SQLModel
 from app.utils import get_uuid4
 
@@ -9,6 +9,14 @@ class TableBase(SQLModel):
     id: str = Field(default_factory=get_uuid4, primary_key=True)
     created_at: datetime.datetime = Field(default_factory=datetime.datetime.now, nullable=False)
     updated_at: datetime.datetime = Field(default_factory=datetime.datetime.now, nullable=False)
+
+    @field_serializer('created_at')
+    def serialize_creattime(self, dt: datetime.datetime, _):
+        return dt.isoformat()
+
+    @field_serializer('updated_at')
+    def serialize_updatetime(self, dt: datetime.datetime, _):
+        return dt.isoformat()
 
 # Shared properties
 class UserBase(SQLModel):

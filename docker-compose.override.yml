@@ -72,6 +72,8 @@ services:
       - fastapi
       - run
       - --reload
+      # - '--workers'
+      # - '4'
       - "app/main.py"
     develop:
       watch:
