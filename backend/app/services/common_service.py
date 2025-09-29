@@ -1,11 +1,13 @@
-from typing import TypeVar, Generic, List, Any
-from sqlalchemy.orm import Session, InstrumentedAttribute
+from typing import TypeVar, Generic, Sequence, Any, Sequence
+from app.api.deps import Session, AsyncSession
 from fastapi import HTTPException, status, Depends
-from returns.result import ResultE, Success, Failure, safe
+from app.core.type_alias import ResultE, Success, Failure, future, FutureResultE
+from sqlalchemy import bindparam, func, or_, select, update  # noqa: F401
+from sqlalchemy.ext.asyncio import AsyncSession as SQLAlchemyAsyncSession
 from pydantic import BaseModel
 from app.models import TableBase
 from app.utils import logger
-
+from app.schemas.error_models import NotExistence, NotExistenceData
 
 # 定义泛型类型，用于支持不同的模型
 ModelType = TypeVar("ModelType", bound=TableBase)
@@ -15,15 +17,7 @@ UpdateSchemaType = TypeVar("UpdateSchemaType", bound=BaseModel)
 class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
     """
     通用服务类，支持增删改查操作。
-    单例模式：确保全局只有一个实例。
     """
-    _instance = None
-
-    def __new__(cls, *args, **kwargs):
-        if not cls._instance:
-            cls._instance = super(CommonService, cls).__new__(cls)
-        return cls._instance
-
     def __init__(self, model: type[ModelType]):
         """
         初始化通用服务类。
@@ -31,10 +25,11 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         """
         self.model = model
 
-    def create(self, db: Session, obj_in: CreateSchemaType) -> ResultE[ModelType]:
+    @future
+    async def create(self, db: SQLAlchemyAsyncSession, obj_in: CreateSchemaType) -> ResultE[ModelType]:
         """
         创建新记录。
-        :param db: 数据库会话
+        :param db: 异步数据库会话
         :param obj_in: 创建数据的输入模式
         :return: 创建的数据库对象或错误信息
         """
@@ -42,22 +37,26 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
             obj_data = obj_in.model_dump()
             db_obj = self.model(**obj_data)
             db.add(db_obj)
-            db.commit()
-            db.refresh(db_obj)
+            await db.commit()
+            await db.refresh(db_obj)
             return Success(db_obj)
         except Exception as e:
-            db.rollback()
+            await db.rollback()
             return Failure(e)
 
-    def get(self, db: Session, id: str) -> ResultE[ModelType]:
+    @future
+    async def get(self, db: SQLAlchemyAsyncSession, id: str) -> ResultE[ModelType]:
         """
         根据ID获取记录。
-        :param db: 数据库会话
+        :param db: 异步数据库会话
         :param id: 记录ID
         :return: 数据库对象或None（如果未找到）
         """
         try:
-            obj = db.query(self.model).filter(self.model.id == id).first()
+            result = await db.execute(
+                select(self.model).filter(self.model.id == id)
+            )
+            obj = result.scalar_one_or_none()
             if obj:
                 return Success(obj)
             else:
@@ -65,28 +64,33 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         except Exception as e:
             return Failure(Exception(f"failed to get by id: {e}"))
 
-    def get_multi(
-        self, db: Session, *, skip: int = 0, limit: int = 100
-    ) -> ResultE[list[ModelType]]:
+    @future
+    async def get_multi(
+        self, db: SQLAlchemyAsyncSession, *, skip: int = 0, limit: int = 100
+    ) -> ResultE[Sequence[ModelType]]:
         """
         获取多条记录。
-        :param db: 数据库会话
+        :param db: 异步数据库会话
         :param skip: 跳过的记录数
         :param limit: 返回的最大记录数
         :return: 记录列表
         """
         try:
-            objs = db.query(self.model).offset(skip).limit(limit).all()
+            result = await db.execute(
+                select(self.model).offset(skip).limit(limit)
+            )
+            objs = result.scalars().all()
             return Success(objs)
         except Exception as e:
             return Failure(Exception(f"failed to get_multi: {e}"))
 
-    def update(
-        self, db: Session, *, db_obj: ModelType, obj_in: UpdateSchemaType
+    @future
+    async def update(
+        self, db: SQLAlchemyAsyncSession, *, db_obj: ModelType, obj_in: UpdateSchemaType
     ) -> ResultE[ModelType]:
         """
         更新记录。
-        :param db: 数据库会话
+        :param db: 异步数据库会话
         :param db_obj: 需要更新的数据库对象
         :param obj_in: 更新数据的输入模式
         :return: 更新后的数据库对象或错误信息
@@ -96,37 +100,42 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
             for key, value in obj_data.items():
                 setattr(db_obj, key, value)
             db.add(db_obj)
-            db.commit()
-            db.refresh(db_obj)
+            await db.commit()
+            await db.refresh(db_obj)
             return Success(db_obj)
         except Exception as e:
-            db.rollback()
+            await db.rollback()
             return Failure(Exception(f"failed to update {type(self.model)} for : {e}"))
 
-    def delete(self, db: Session, *, id: str) -> ResultE[bool]:
+    @future
+    async def delete(self, db: SQLAlchemyAsyncSession, *, id: str) -> ResultE[bool]:
         """
         删除记录。
-        :param db: 数据库会话
+        :param db: 异步数据库会话
         :param id: 记录ID
         :return: 是否删除成功
         """
         try:
-            obj = db.query(self.model).filter(self.model.id == id).first()
+            result = await db.execute(
+                select(self.model).filter(self.model.id == id)
+            )
+            obj = result.scalar_one_or_none()
             if obj is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Record not found")
-            db.delete(obj)
-            db.commit()
+            await db.delete(obj)
+            await db.commit()
             return Success(True)
         except Exception as e:
-            db.rollback()
+            await db.rollback()
             return Failure(Exception(f"failed to delete {type(self.model)} for : {e}"))
 
-    def exists_by_column(
-        self, db: Session, column_name: str, value: Any
+    @future
+    async def exists_by_column(
+        self, db: SQLAlchemyAsyncSession, column_name: str, value: Any
     ) -> ResultE[ModelType]:
         """
         检查某一列是否存在指定值, 若存在返回该值。
-        :param db: 数据库会话
+        :param db: 异步数据库会话
         :param column_name: 列名
         :param value: 要检查的值
         :return: 是否存在匹配的记录（True/False）或错误信息
@@ -134,23 +143,33 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         try:
             logger.info(f"{column_name = }{value = }")
             column = getattr(self.model, column_name, None)
-            # 查询是否存在匹配的记录
-            obj = db.query(self.model).filter(column == value).first()
+            if column is None:
+                return Failure(Exception(f"Column {column_name} not found in model {self.model}"))
+            result = await db.execute(
+                select(self.model).filter(column == value)
+            )
+            obj = result.scalar_one_or_none()
             if obj:
                 return Success(obj)
-            return Failure(Exception(f"failed to check existence by column: not found!"))
+            return Failure(NotExistence(NotExistenceData(model=self.model, filter_by=f"{self.model}.{column_name} == {value}")))
         except Exception as e:
             return Failure(Exception(f"failed to check existence by column: {e}"))
 
-    def get_with_lock(self, db: Session, id: str) -> ResultE[ModelType]:
+    @future
+    async def get_with_lock(self, db: SQLAlchemyAsyncSession, id: str) -> ResultE[ModelType]:
         """
-        根据ID获取记录。
-        :param db: 数据库会话
+        根据ID获取记录（带锁）。
+        :param db: 异步数据库会话
         :param id: 记录ID
         :return: 数据库对象或None（如果未找到）
         """
         try:
-            obj = db.query(self.model).filter(self.model.id == id).with_for_update(nowait=True).first()
+            result = await db.execute(
+                select(self.model)
+                .filter(self.model.id == id)
+                .with_for_update(nowait=False, skip_locked=True)
+            )
+            obj = result.scalar_one_or_none()
             if obj:
                 return Success(obj)
             else:
@@ -158,13 +177,14 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         except Exception as e:
             return Failure(Exception(f"failed to get by id: {e}"))
 
-    def update_with_lock(
-        self, db: Session, *, db_obj: ModelType, obj_in: UpdateSchemaType
+    @future
+    async def update_with_lock(
+        self, db: SQLAlchemyAsyncSession, *, db_obj: ModelType, obj_in: UpdateSchemaType
     ) -> ResultE[ModelType]:
         """
         带锁更新记录（不提交事务）。
-        :param db: 数据库会话
-        :param db_obj_id: 需要更新的数据库对象的 ID
+        :param db: 异步数据库会话
+        :param db_obj: 需要更新的数据库对象
         :param obj_in: 更新数据的输入模式
         :return: 更新后的数据库对象或错误信息
         """
@@ -174,11 +194,44 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
             for key, value in obj_data.items():
                 setattr(db_obj, key, value)
 
-            # 添加到会话（但不提交）
             db.add(db_obj)
-            db.flush()  # 刷新以确保更改被写入会话（但未提交到数据库）
+            await db.flush()
+            await db.refresh(db_obj)
 
             return Success(db_obj)
         except Exception as e:
-            db.rollback()  # 发生异常时回滚事务
+            await db.rollback()  # 发生异常时回滚事务
             return Failure(Exception(f"Failed to update {type(self.model)} for id {db_obj}: {e}"))
+
+    @future
+    async def get_by_ids(self, db: SQLAlchemyAsyncSession, ids: Sequence[str]) -> ResultE[Sequence[ModelType]]:
+        """
+        根据ID列表获取多条记录。
+        :param db: 异步数据库会话
+        :param ids: 记录ID列表
+        :return: 记录列表
+        """
+        try:
+            result = await db.execute(
+                select(self.model).filter(self.model.id.in_(ids))
+            )
+            objs = result.scalars().all()
+            return Success(objs)
+        except Exception as e:
+            return Failure(Exception(f"failed to get by ids: {e}"))
+
+    @future
+    async def count(self, db: SQLAlchemyAsyncSession) -> ResultE[int]:
+        """
+        获取总记录数。
+        :param db: 异步数据库会话
+        :return: 记录总数
+        """
+        try:
+            result = await db.execute(select(func.count()).select_from(self.model))
+            count = result.scalar()
+            if count is None:
+                return Failure(Exception(f"invalid sql aggregate query"))
+            return Success(count)
+        except Exception as e:
+            return Failure(Exception(f"failed to count: {e}"))

@@ -9,13 +9,12 @@ from io import BytesIO
 from pathlib import Path
 from typing import Callable
 from fastapi import UploadFile, HTTPException, status, Depends
-from sqlalchemy.orm import Session
 
 from app.utils import logger, settings
 from app.models.upload_models import UploadedFile
-from app.api.deps import get_minio, MinioBucket, Bucket
-from returns.result import ResultE, Success, safe, Failure
-from returns.pipeline import is_successful
+from app.api.deps import get_minio, MinioBucket, Bucket, AsyncSession
+from app.core.type_alias import ResultE, Success, safe, Failure
+from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
 
 from .common_service import CommonService
 
@@ -142,17 +141,22 @@ class TarFile(AvaiableFile):
     def read_content(self) -> bytes:
         return self.upload_file.file.read()
 
-def process_folder_upload(file: AvaiableFile, db: Session, BUCKET: Bucket) -> ResultE[UploadedFile]:
-    """处理文件夹上传的完整流程"""
+def upload_file(file: AvaiableFile, BUCKET: Bucket) -> ResultE[UploadedFile]:
     return ResultE.do(
-        file_info
+        uploaded_file
         for content in file.read_content()
-        for uploaded_zip in save_uploaded_file(
+        for uploaded_file in save_uploaded_file(
             file.file_name,
             content,
             BUCKET,
             file.file_type()
         ).alt(lambda err: Exception(f"failed to save file due to {err}"))
-        for file_info in file_service.create(db, uploaded_zip)
+    )
+
+def process_folder_upload(file: AvaiableFile, db: AsyncSession, BUCKET: Bucket) -> FutureResultE[UploadedFile]:
+    return FutureResultE.do(
+        file_info
+        async for uploaded_file in FutureResultE.from_result(upload_file(file, BUCKET))
+        async for file_info in FutureResultE.from_typecast(file_service.create(db, uploaded_file))
     )
 

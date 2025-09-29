@@ -14,9 +14,9 @@ from sse_starlette import EventSourceResponse
 import time
 
 
-from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, get_db_with_lock
+from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, async_get_db_with_lock, AsyncSession, get_async_db
 from app.core.config import settings
-from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful
+from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
 from app.services.upload_service import process_folder_upload, file_service
 from app.services.task_service import task_service, container_output
 from app.models.docker_models import DockerImage
@@ -24,6 +24,7 @@ from app.models.task_models import Task, TaskStatus
 from app.models.upload_models import UploadedFile
 from app.schemas.response_models import SseResponse, SseData, SseMessage, error_sse
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
+from app.schemas.error_models import NotExistence
 
 router = APIRouter()
 
@@ -68,27 +69,34 @@ async def create_task(
     name: str,
     command: list[str] = [],
     description: str = "",
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     image_id: str = Body(...),
     image: DockerImage = Depends(EnsureExist(DockerImage, column="id", alias="image_id")),
     # resource_config_id: str = Depends(EnsureExist(DockerImage, alias='image_id')),
 ):
-    exists = task_service.exists_by_column(db, 'name', name)
-    if not is_successful(exists):
-        raise HTTPException(status_code=500, detail=f"{exists.failure()}")
-    elif exists.unwrap():
+    exists = (await task_service.exists_by_column(db, 'name', name))._inner_value
+    if is_successful(exists):
         raise HTTPException(status_code=409, detail=f"task named: {name} already exists.")
-    result = task_service.create(
-        db,
-        Task(
-            image_id=image.id,
-            name=name,
-            resource_config_id="",
-            description=description,
-            command=command,
-        )
-    )
-    return result_into_response(result)
+
+    match exists.failure():
+        case NotExistence():
+            return await future_result_into_response(
+                task_service.create(
+                    db,
+                    Task(
+                        image_id=image.id,
+                        name=name,
+                        resource_config_id="",
+                        description=description,
+                        command=command,
+                        container_id=None,
+                        started_at=None,
+                        stopped_at=None,
+                    )
+                )
+            )
+        case err:
+            raise HTTPException(status_code=500, detail=f"{err}")
 
 
 # 6. 启动任务
@@ -106,33 +114,22 @@ async def start_task(
 ):
 
     async def stream_data():
-        with get_db_with_lock(task_service, task.id) as db_task:
+        async with async_get_db_with_lock(task_service, task.id) as db_task:
             db, lock_task = db_task
             if not is_successful(lock_task):
                 yield error_sse(str(lock_task.failure()), task).model_dump_json()
                 return
             real_task: Task = lock_task.unwrap()
             if not real_task.runable():
-                yield error_sse(f"task {task.name} is {task.task_status}, not allowed!", task).model_dump_json()
+                yield error_sse(f"task {task.name} is {task.task_status}, not allowed to run!", task).model_dump_json()
                 return
-            real_task.task_status = TaskStatus.PENDING
-            if not is_successful(res := task_service.update_with_lock(db, db_obj=real_task, obj_in=real_task)):
-                yield error_sse(str(res.failure()), task).model_dump_json()
-                return
-            # PENDING
-            initial_task = task_service.start_task(db, real_task)
-            if not is_successful(initial_task):
+            initial_task = await task_service.start_task(db, real_task).awaitable()
+            if not is_successful(initial_task._inner_value):
                 yield error_sse(str(initial_task.failure()), real_task).model_dump_json()
                 return
 
-            # RUNNING
-            real_task.task_status = TaskStatus.RUNNING
-            if not is_successful(res := task_service.update_with_lock(db, db_obj=real_task, obj_in=real_task)):
-                yield error_sse(str(res.failure()), task).model_dump_json()
-                return
-            container = initial_task.unwrap()
-            for d in container_output(container):
-                logger.info(f"hello")
+            container = initial_task._inner_value.unwrap()
+            async for d in container_output(container):
                 yield SseMessage(
                     data=SseResponse(
                         resp_code=200,
@@ -148,25 +145,11 @@ async def start_task(
                 ).model_dump_json()
                 await asyncio.sleep(0)
             # COMPLETED
-            real_task.task_status = TaskStatus.COMPLETED
-            if not is_successful(res := task_service.update_with_lock(db, db_obj=real_task, obj_in=real_task)):
+            if not is_successful(res := (await task_service.set_task_status(db, real_task, TaskStatus.COMPLETED))._inner_value):
                 yield error_sse(str(res.failure()), task).model_dump_json()
                 return
 
     return EventSourceResponse(stream_data(), headers={"Content-Type": "text/event-stream"})
-
-# # 7. 停止任务
-# @router.post("/{task_id}/stop/")
-# async def stop_task(task_id: str = Path(...)):
-#     with get_db_with_lock(task_service, task_id) as db_task:
-#         db, lock_task = db_task
-#         task: Task = result_into_response(lock_task)
-#         if task.stopable():
-#             task.task_status = TaskStatus.Created
-#             result_into_response(task_service.update_with_lock(db, db_obj=task, obj_in=task))
-#         return task
-
-
 
 @router.get("/abc")
 async def main():
@@ -181,25 +164,26 @@ async def main():
 async def get_tasks(
     skip: int = 0,
     limit: int = 10,
-    db: Session = Depends(get_db)
+    db: AsyncSession = Depends(get_async_db)
 ):
     """
     获取所有已上传的文件夹信息
     """
     result = task_service.get_multi(db, skip=skip, limit=limit)
-    logger.info(f"{result = }")
-    return result_into_response(result)
+    # logger.info(f"{result = }")
+    return await future_result_into_response(result)
 
 
 
 # 6. 启动任务
 @router.post("/stop/")
-async def start_task(
+async def stop_task(
     task_run_id:    str = Body(...),
     user_name:      str = "zhangxueyou",
     timeout:        int = 3,
     task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
 ):
+    logger.info(f"in stop {task_run_id}")
     result = task_service.stop_task(task, timeout)
     return result_into_response(result)
 

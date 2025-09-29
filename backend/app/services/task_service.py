@@ -2,20 +2,23 @@
 import asyncio
 import docker
 import json
+import docker
 
-from typing                     import Any
-from sqlalchemy.orm             import Session
-from app.services.image_service import image_service
-from fastapi                    import Depends
-from app.api.deps               import get_db, MinioBucket, get_minio
-from app.utils                  import logger
-from app.models.docker_models   import DockerImage
-from app.models.task_models     import Task, TaskStatus
+from docker.models.containers    import Container
+from anyio.to_thread             import run_sync
+from typing                      import Any
+from app.services.image_service  import image_service
+from fastapi                     import Depends
+from app.api.deps                import get_db, MinioBucket, get_minio, AsyncSession
+from app.utils                   import logger
+from app.models.docker_models    import DockerImage
+from app.models.task_models      import Task, TaskStatus
 from app.schemas.response_models import SseResponse, SseData
-from app.schemas.docker_models  import DockerImageCreate, DockerImageUpdate
-from app.core.type_alias        import ResultE, Success, Failure, safe, future_safe, unwrap_result, is_successful
-from app.core.config            import settings
-from .common_service            import CommonService
+from app.schemas.docker_models   import DockerImageCreate, DockerImageUpdate
+from app.core.type_alias         import safe, future_safe, unwrap_result, is_successful, ResultE, Success, Failure
+from app.core.type_alias         import FutureResultE, FutureSuccess, FutureFailure
+from app.core.config             import settings
+from .common_service             import CommonService
 
 
 class TaskService(CommonService[Task, Task, Task]):
@@ -24,16 +27,16 @@ class TaskService(CommonService[Task, Task, Task]):
         self.docker_client = docker.client.DockerClient(base_url='unix://var/run/docker.sock')
         self.semaphore = asyncio.Semaphore(queue_size)
 
-    def set_status(self, db, task: Task, status: TaskStatus) -> ResultE[Task]:
+    def set_status(self, db, task: Task, status: TaskStatus):
         task.task_status = status
         logger.info(f"{id(task) = }, {task = }")
-        return ResultE.do(
+        return FutureResultE.do(
             update
-            for update in self.update(
+            async for update in FutureResultE.from_future(self.update(
                 db,
                 db_obj=task,
                 obj_in=task
-            )
+            ))
         )
 
     @safe
@@ -63,16 +66,19 @@ class TaskService(CommonService[Task, Task, Task]):
             for container in self._get_container(task.name)
         )
 
-    def pending_task(self, db: Session, task: Task):
+    def pending_task(self, db: AsyncSession, task: Task) -> FutureResultE[Container]:
         # 将同步的 Docker 操作放入线程池中执行
-        return ResultE.do(
+        return FutureResultE.do(
             container
-            for image in image_service.get(db, task.image_id)
-            for container in self.docker_run(image, task)
+            async for image     in image_service.get(db, task.image_id)
+            async for _         in self.set_task_status(db, task, TaskStatus.PENDING)
+            async for container in FutureResultE.from_result(image.bind(lambda image: self.docker_run(image, task)))
+            async for _         in self.set_last_container_id(db, task, str(container.id))
+            async for _         in self.set_task_status(db, task, TaskStatus.RUNNING)
         )
         # logger.info(f"容器启动成功！容器 ID: {container_coro.id}")
 
-    def start_task(self, db: Session, task: Task) -> ResultE[Any]:
+    def start_task(self, db: AsyncSession, task: Task) -> FutureResultE[Container]:
         return self.pending_task(db, task)
         # initial_task =  task_service.pending_task(db, task)
         # if not is_successful(initial_task):
@@ -81,19 +87,28 @@ class TaskService(CommonService[Task, Task, Task]):
             # container = initial_task.unwrap()
             # return Success(container)
 
-    def stop_task(self, task: Task, timeout: int) -> ResultE[Any]:
+    def stop_task(self, task: Task, timeout: int) -> ResultE[Task]:
         return self.docker_stop(task, timeout).map(lambda _: task)
+
+    def set_task_status(self, db: AsyncSession, task: Task, status: TaskStatus):
+        task.task_status = status
+        return FutureResultE.from_typecast(task_service.update_with_lock(db, db_obj=task, obj_in=task))
+
+    def set_last_container_id(self, db, task: Task, container_id: str):
+        task.container_id = container_id
+        return FutureResultE.from_typecast(task_service.update_with_lock(db, db_obj=task, obj_in=task))
 
 
 def parse_data_message(sse_msg: str) -> ResultE[dict[str, Any]]:
+    json_str = sse_msg[5:].strip(" \n").replace("\n", r'\\n')
     try:
         if sse_msg.startswith("data:"):
-            return Success(json.loads(sse_msg[5:].strip(" \n").replace("\n", r'\\n')))
+            return Success(json.loads(json_str))
         else:
-            raise Exception(f"undefined event message: {sse_msg}")
+            logger.error(f"original:{json_str}")
+            return Failure(Exception(f"failed to parsing sse_msg"))
     except Exception as e:
-        text = sse_msg[5: ].strip(" \n").replace("\n", r"\\n")
-        logger.error(f"original:{text}")
+        logger.error(f"original:{json_str}")
         return Failure(Exception(f"failed to parsing sse_msg: for {e}"))
 
 def filter_sse_stream(iterator):
@@ -106,8 +121,20 @@ def filter_sse_stream(iterator):
         )
     )
 
-def container_output(container, adapter=filter_sse_stream):
-    for item in adapter(container.logs(stream=True, stderr=True, stdout=True)):
+async def generator_to_async(iterator):
+    while True:
+        item = await run_sync(lambda : safe(next)(iterator))
+        if is_successful(item):
+            yield item.unwrap()
+        else:
+            break
+
+async def container_output(container, adapter=filter_sse_stream):
+    async for item in generator_to_async(
+        adapter(
+            container.logs(stream=True, stderr=True, stdout=True)
+            )
+        ):
         data = parse_data_message(item)
         if is_successful(data):
             result = data.unwrap()

@@ -1,18 +1,19 @@
 from collections.abc import Generator
-from typing import Annotated
+from typing import Annotated, AsyncGenerator
 from dataclasses import dataclass
 
 import jwt
+import anyio
 from fastapi import Depends, HTTPException, status, Body
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
 from sqlmodel import Session
-from contextlib import contextmanager
+from contextlib import contextmanager, asynccontextmanager
 
 from app.core import security
 from app.core.config import settings
-from app.core.db import engine
+from app.core.db import async_engine, AsyncSessionLocal, engine, Session, AsyncSession
 from app.core.minio import MinioBucket
 from app.core.type_alias import is_successful, result_into_response, unwrap_result, ResultE, Optional
 from app.utils import logger
@@ -23,10 +24,29 @@ reusable_oauth2 = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/login/access-token"
 )
 
-
-def get_db() -> Generator[Session, None, None]:
+async def get_db():
+    # async with AsyncSessionLocal() as session:
+        # yield session
     with Session(engine) as session:
         yield session
+
+async def get_async_db():
+    async with AsyncSessionLocal() as session:
+        yield session
+
+@asynccontextmanager
+async def async_get_db_with_lock(service: CommonService, id: str) -> AsyncGenerator[tuple[AsyncSession, ResultE[TableBase]], None]:
+    async with AsyncSessionLocal() as session:
+        logger.info(f"hhhhhhhhhhh")
+        session.begin()  # 显式开启事务
+        try:
+            obj = (await service.get_with_lock(session, id))._inner_value\
+                .alt(lambda e: Exception(f"failed to getlock of id: {id}"))
+            logger.info(f"get lock id: {id}")
+            yield session, obj
+        finally:
+            await session.commit()
+            await session.close()
 
 @contextmanager
 def get_db_with_lock(service: CommonService, id: str) -> Generator[tuple[Session, ResultE[TableBase]], None, None]:
@@ -35,6 +55,7 @@ def get_db_with_lock(service: CommonService, id: str) -> Generator[tuple[Session
         try:
             obj = service.get_with_lock(session, id)\
                 .alt(lambda e: Exception(f"failed to getlock of id: {id}"))
+            logger.info(f"get lock id: {id}")
             yield session, obj
         finally:
             session.commit()
@@ -81,9 +102,9 @@ def get_current_active_superuser(current_user: CurrentUser) -> User:
 
 
 def EnsureExist(Item: type[TableBase], column: str, alias='id', ensure_nonexist=False):
-    def exist(ignore_me: Optional[str] = Body(alias=alias), db: Session = Depends(get_db)):
+    def exist(ignore_me: Optional[str] = Body(alias=alias), db: AsyncSession = Depends(get_async_db)):
         common_service = CommonService(Item)
-        res = common_service.exists_by_column(db, column, ignore_me)
+        res = anyio.run(common_service.exists_by_column(db, column, ignore_me).awaitable)._inner_value
         if ensure_nonexist and is_successful(res):
             raise HTTPException(status_code=409, detail=f"Existing value {ignore_me} found, not allowed!")
         elif not is_successful(res):

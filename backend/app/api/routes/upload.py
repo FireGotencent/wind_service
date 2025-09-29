@@ -2,14 +2,16 @@
 import base64
 
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
-from sqlalchemy.orm import Session
+from fastapi.responses import StreamingResponse
 from typing import List
 
 from app.models.upload_models import UploadedFile
-from app.api.deps import get_db, MinioBucket, get_minio
+from app.api.deps import get_async_db, MinioBucket, get_minio, AsyncSession
 from app.core.config import settings
 from app.core.type_alias import result_into_response, ResultE
-from app.services.upload_service import process_folder_upload, AvaiableFile
+from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
+from app.services.upload_service import process_folder_upload, AvaiableFile, file_service
+from app.services.task_service import generator_to_async
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
 
 from returns.pipeline import is_successful
@@ -19,7 +21,7 @@ router = APIRouter()
 @router.post("/upload-folder", response_model=UploadedFolderResponse, status_code=status.HTTP_201_CREATED)
 async def upload_folder(
     file: UploadFile,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     BUCKET: MinioBucket = Depends(get_minio)
 ):
     if not file.filename:
@@ -33,51 +35,53 @@ async def upload_folder(
             detail="Exceed the maximum length of file name!"
         )
 
-    result = ResultE.do(
+    result = FutureResultE.do(
         file_info
-        for file in AvaiableFile.construct(file)
-        for file_info  in
+        async for file in FutureResultE.from_result(AvaiableFile.construct(file))
+        async for file_info in
                 process_folder_upload(file, db, BUCKET)
-    ).alt(lambda err: HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail=f"上传处理失败: {err}"
-    ))
-    return result_into_response(result)
+    )
+    return await future_result_into_response(result)
 
 @router.get("/uploaded-folders", response_model=List[UploadedFolderResponse])
 async def get_uploaded_folders(
     skip: int = 0,
     limit: int = 100,
-    db: Session = Depends(get_db)
+    db: AsyncSession = Depends(get_async_db),
 ):
     """
     获取所有已上传的文件夹信息
     """
-    folders = db.query(UploadedFile).offset(skip).limit(limit).all()
-    return folders
+    return await future_result_into_response(file_service.get_multi(db, skip=skip, limit=limit))
 
-@router.get("/uploaded-folders/{folder_id}", response_model=UploadedFolderDownload)
+@router.get("/uploaded-folders/{folder_id}")
 async def get_uploaded_folder(
-    zip_id: str,
-    db: Session = Depends(get_db),
+    file_id: str,
+    db: AsyncSession = Depends(get_async_db),
     BUCKET: MinioBucket = Depends(get_minio)
 ):
     """
     获取特定文件夹的详细信息及其包含的文件
     """
-    folder = db.query(UploadedFile).filter(UploadedFile.id == zip_id).first()
-    if not folder:
-        raise HTTPException(
+    folder = (
+            await file_service.get(db, file_id)
+            .awaitable()
+    )._inner_value.alt(lambda e:
+        HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(db.query(UploadedFile).all())
+            detail=str(e)
         )
-    data_res = BUCKET.get(settings.MINIO["data_source_bucket"], folder.file_path)
-    if not is_successful(data_res):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(data_res.failure())
+    )
+    stream, file = unwrap_result(
+        ResultE.do(
+            (stream, file)
+            for file   in folder
+            for stream in BUCKET.get_bytes_stream(settings.MINIO["data_source_bucket"], file.file_path)
         )
-    return UploadedFolderDownload(
-        **folder.model_dump(),
-        binary=base64.b64encode(data_res.unwrap()).decode("utf-8")
+    )
+    return StreamingResponse(
+        generator_to_async(stream),
+        headers={
+            "Content-Disposition": f"attachment; filename={file.file_path.split('/')[-1]}"
+        }
     )

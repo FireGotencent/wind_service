@@ -1,4 +1,5 @@
 from sqlmodel import Session, create_engine, select
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
 from app import crud
 from app.core.config import settings
@@ -10,7 +11,16 @@ import logging
 logging.basicConfig(level=logging.INFO)
 
 engine = create_engine(str(settings.SQLALCHEMY_DATABASE_URI))
+async_engine = create_async_engine(
+    str(settings.SQLALCHEMY_DATABASE_URI),
+    # echo=DataBaseConfig.db_echo,
+    # max_overflow=DataBaseConfig.db_max_overflow,
+    # pool_size=DataBaseConfig.db_pool_size,
+    # pool_recycle=DataBaseConfig.db_pool_recycle,
+    # pool_timeout=DataBaseConfig.db_pool_timeout,
+)
 
+AsyncSessionLocal = async_sessionmaker(autocommit=False, autoflush=True, bind=async_engine)
 
 # make sure all SQLModel models are imported (app.models) before initializing DB
 # otherwise, SQLModel might fail to initialize relationships properly

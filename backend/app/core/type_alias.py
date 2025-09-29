@@ -3,7 +3,8 @@ from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
 from app.utils import logger
 
 from returns.result import Success, Failure, ResultE, safe
-from returns.future import future_safe
+from returns.future import future_safe, FutureResultE, FutureSuccess, FutureFailure
+from returns.future import asyncify, future, Future
 from returns.pipeline import is_successful as _is_successful
 from typing import Optional, Any
 
@@ -30,3 +31,6 @@ def result_into_response(container):
             detail=str(err)
         )
     )
+
+async def future_result_into_response(container: FutureResultE | Future[ResultE[Any]]):
+    return result_into_response((await container.awaitable())._inner_value)

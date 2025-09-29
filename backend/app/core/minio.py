@@ -1,9 +1,12 @@
 import time
+
+from contextlib import asynccontextmanager
+from anyio.to_thread import run_sync
 from minio import Minio
 from minio.error import S3Error
 from io import BytesIO
 from app.core.config import settings
-from app.core.type_alias import ResultE, safe, Success, Failure
+from app.core.type_alias import ResultE, safe, Success, Failure, future
 from app.utils import logger
 
 
@@ -77,8 +80,18 @@ class MinioBucket:
             logger.exception(f"Fail to get {bucket}/{filename}")
             raise Exception(f"Fail to get {bucket}/{filename}")
 
-    def get_zip(self, filename) -> ResultE[bytes]:
-        return self.get(settings.MINIO["data_source_bucket"], filename)
+    @safe
+    def get_bytes_stream(self, bucket, filename):
+        return self.conn.get_object(bucket, filename)
+
+
+    @future
+    async def get_zip(self, filename) -> ResultE[bytes]:
+        return await run_sync(
+            self.get,
+            settings.MINIO["data_source_bucket"],
+            filename
+        )
 
     def get_tar(self, filename) -> ResultE[bytes]:
         return self.get(settings.MINIO["data_source_bucket"], filename)
@@ -108,3 +121,6 @@ class MinioBucket:
                 time.sleep(1)
         return
 
+
+    # @asynccontextmanager
+    # async def temporary_open(self, bucket, filename, temp_dir='/tmp'):
