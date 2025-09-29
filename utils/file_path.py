@@ -70,6 +70,9 @@ class MODEL_SET(Enum):
     lora_qwen25_7b_adv_train = "adv_train"
     lora_qwen25_7b_adv_infer = "adv_train"
 
+    student_qwen3_06b = "student_model"
+    student_qwen3_06b_infer = "student_model/checkpoint-1000"
+
     @property
     def full_path(self):
         """返回带路径前缀的完整路径"""
