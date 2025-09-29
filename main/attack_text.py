@@ -14,4 +14,8 @@ def attack_text(
     attack_result_file_encoding: str,
     attack_result_file_compression: str,
 ):
-    pass
+    
+    
+    
+    data={}
+    return sse_pack("attack_result", data)
