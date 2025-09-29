@@ -1,0 +1,16 @@
+version: "3.8"
+services:
+service:
+build: .
+image: attack-defend:latest
+container_name: attack_defend_service
+environment:
+- TASK_FIELD=${TASK_FIELD:-default} # 可设置为 default/analyze/transform/loop
+- ZIP_PATH=${ZIP_PATH:-/data/data.zip}
+- UNZIP_TO=${UNZIP_TO:-/app/data}
+- OUTPUT_DIR=${OUTPUT_DIR:-/output}
+- LOOP_INTERVAL=${LOOP_INTERVAL:-10}
+volumes:
+- ./host_data:/data:ro # 将宿主数据（包含 data.zip）挂载到容器 /data
+- ./host_output:/output # 输出挂载点，容器会把 result.zip 写入这里
+restart: "no"
