@@ -6,7 +6,7 @@ import datetime
 import os
 
 from datasets import Dataset
-from wind_service.pipeline.role_prompt_map import ChatSession
+from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.file_path import MODEL_SET, DATA_SET, DIR_SET
 from wind_service.utils.loader import load_prepared_dataset
 from wind_service.utils.data_template import SkyTemplate

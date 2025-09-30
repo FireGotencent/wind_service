@@ -8,7 +8,7 @@ import os
 from wind_service.utils.file_path import MODEL_SET
 from wind_service.utils.loader import load_tatsu_dataset
 from wind_service.security.attack_method.sky_backdoor import SkyBackdoor
-from wind_service.pipeline.role_prompt_map import ChatSession
+from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.gpu_monitor import get_dynamic_max_memory
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "6"

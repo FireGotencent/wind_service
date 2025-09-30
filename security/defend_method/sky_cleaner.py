@@ -1,4 +1,4 @@
-from wind_service.pipeline.role_prompt_map import ChatSession
+from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.file_path import MODEL_SET
 from wind_service.security.attack_method.sky_textbugger import SkyTextbugger
 from wind_service.utils.loader import get_CPME_validation

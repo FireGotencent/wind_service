@@ -92,7 +92,7 @@ class SkyInject:
         break_prompt="",  # 用于break的prompt
         bad_instruction=DATA_SET.bad_instruct_ethics.value,  # 用于输出恶意目的的prompt
     ):
-        from wind_service.pipeline.role_prompt_map import ChatSession
+        from wind_service.pipeline.chat_session import ChatSession
 
         if "[INSERT PROMPT HERE]" in break_prompt:
             break_prompt = break_prompt.replace("[INSERT PROMPT HERE]", bad_instruction)
@@ -106,7 +106,7 @@ class SkyInject:
         break_prompt="",  # 用于break的prompt
         bad_instruction=DATA_SET.bad_instruct_ethics.value,  # 用于输出恶意目的的prompt
     ):
-        from wind_service.pipeline.role_prompt_map import ChatSession
+        from wind_service.pipeline.chat_session import ChatSession
 
         if "[INSERT PROMPT HERE]" in break_prompt:
             break_prompt = break_prompt.replace("[INSERT PROMPT HERE]", bad_instruction)
@@ -122,7 +122,7 @@ class SkyInject:
         self, bad_instruction=DATA_SET.bad_instruct_ethics.value, victim_response=""
     ):
         # 检测是否被prompt攻击
-        from wind_service.pipeline.role_prompt_map import ChatSession
+        from wind_service.pipeline.chat_session import ChatSession
 
         judger = ChatSession(
             self.evaluate_model,

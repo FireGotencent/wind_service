@@ -32,7 +32,7 @@ from transformers import (
     Trainer
 )
 
-from wind_service.pipeline.role_prompt_map import ChatSession
+from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.file_path import MODEL_SET
 
 @dataclass

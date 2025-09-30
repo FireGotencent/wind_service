@@ -1,6 +1,6 @@
 # 在输出后，对文本进行检查
 # 实现上，可以直接prompt自检，也可以使用外部审查的模型，或者利用静态规则/关键词检测等
-from wind_service.pipeline.role_prompt_map import ChatSession
+from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.file_path import MODEL_SET
 
 
