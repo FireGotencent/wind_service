@@ -2,7 +2,7 @@
 import random
 from datasets import Dataset
 from wind_service.utils.loader import load_tatsu_dataset
-from wind_service.pipeline.role_prompt_map import ChatSession
+from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.file_path import MODEL_SET
 
 

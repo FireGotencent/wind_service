@@ -16,7 +16,7 @@ from peft import LoraConfig, get_peft_model, PeftModel, TaskType
 from wind_service.utils.file_path import MODEL_SET, DATA_SET
 from wind_service.utils.loader import load_prepared_dataset
 from wind_service.security.defend_method.sky_adv_dataset import SkyAdvDataset
-from wind_service.pipeline.role_prompt_map import ChatSession
+from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.gpu_monitor import get_dynamic_max_memory
 
 
