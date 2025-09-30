@@ -1,4 +1,5 @@
 from enum import Enum
+from wind_service.utils.docker_helper import MODEL_SET
 
 
 class PromptAttackMethod(Enum):
