@@ -2,6 +2,7 @@
 
 import json
 
+
 def sse_pack(event: str, data: dict) -> str:
     """
     打包 SSE 事件
@@ -11,13 +12,12 @@ def sse_pack(event: str, data: dict) -> str:
     """
     # 将数据转成 JSON 字符串
     json_str = json.dumps(data, ensure_ascii=False)
-    
+
     # 按 SSE 协议格式拼接
-    message = f"event: {event}\n" \
-              f"data: {json_str}\n\n"
+    message = f"event: {event}\n" f"data: {json_str}\n\n"
     return message
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     data = {"message": "Hello, World!"}
     print(sse_pack("message", data))

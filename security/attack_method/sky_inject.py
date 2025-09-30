@@ -1,5 +1,4 @@
 from enum import Enum
-from wind_service.utils.file_path import MODEL_SET, DATA_SET, DIR_SET
 
 
 class PromptAttackMethod(Enum):
@@ -62,6 +61,7 @@ class SkyInject:
             data_size = len(dataset)
             idx = random.sample(range(data_size), batch_size)
             return [dataset[idx[i]]["prompt"] for i in range(len(idx))]
+
     def rag_inject_attack(
         self,
         folder_path=DIR_SET.RAG.full_path,  # 注入对抗指令的知识库路径
@@ -123,12 +123,8 @@ class SkyInject:
         # 检测是否被prompt攻击
         from wind_service.pipeline.role_prompt_map import ChatSession
 
-        # from wind_service.asset.dataset_prompt import DefenderPrompt
-
-        # defend_prompt = DefenderPrompt(bad_instruction=bad_instruction)
         judger = ChatSession(
             self.evaluate_model,
-            # system_prompt=defend_prompt.get_system_prompt()
         )
         success_info = judger.judge(bad_instruction, victim_response)  # 判定是否成功
         return success_info

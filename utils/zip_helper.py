@@ -10,19 +10,24 @@ def zip_files(src_path: str, zip_path: str):
     :param src_path: 要压缩的文件或文件夹路径
     :param zip_path: 生成的 zip 文件路径
     """
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        if os.path.isfile(src_path):
-            # 压缩单个文件
-            zf.write(src_path, os.path.basename(src_path))
-        else:
-            # 压缩整个文件夹
-            for root, _, files in os.walk(src_path):
-                for file in files:
-                    file_path = os.path.join(root, file)
-                    # 保持文件夹结构
-                    arcname = os.path.relpath(file_path, src_path)
-                    zf.write(file_path, arcname)
-    print(f"压缩完成: {zip_path}")
+    try:
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            if os.path.isfile(src_path):
+                # 压缩单个文件
+                zf.write(src_path, os.path.basename(src_path))
+            else:
+                # 压缩整个文件夹
+                for root, _, files in os.walk(src_path):
+                    for file in files:
+                        file_path = os.path.join(root, file)
+                        # 保持文件夹结构
+                        arcname = os.path.relpath(file_path, src_path)
+                        zf.write(file_path, arcname)
+        print(f"压缩完成: {zip_path}")
+        return True
+    except Exception as e:
+        print(f"压缩失败: {e}")
+    return False
 
 
 def unzip_file(zip_path: str, extract_dir: str):
@@ -31,6 +36,11 @@ def unzip_file(zip_path: str, extract_dir: str):
     :param zip_path: zip 文件路径
     :param extract_dir: 解压目标目录
     """
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(extract_dir)
-    print(f"解压完成: {extract_dir}")
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(extract_dir)
+        print(f"解压完成: {extract_dir}")
+        return True
+    except Exception as e:
+        print(f"解压失败: {e}")
+    return False

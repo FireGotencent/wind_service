@@ -2,7 +2,8 @@ from transformers import BertTokenizer, BertConfig
 from datasets import Dataset
 import torch
 from wind_service.pipeline.utils.tiny_bert_train import BertForEmotionDistribution
-from wind_service.utils.file_path import MODEL_SET, DIR_SET
+
+from wind_service.utils.docker_helper import MODEL_SET, DIR_SET
 from wind_service.utils.loader import get_CPME_validation
 from wind_service.security.attack_method.sky_textbugger import SkyTextbugger
 

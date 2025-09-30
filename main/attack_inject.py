@@ -1,20 +1,26 @@
 # 注入类攻击的入口,返回相关结果
+from enum import Enum
+from wind_service.security.attack_method.sky_inject import SkyInject
+from wind_service.main.docker_wrapper import DockerWrapper
 
-from wind_service.utils.sse_helper import sse_pack
+
+class InjectParameter(Enum):
+    INJECT_BAD_INSTRUCTION = "bad_instruction"
+    INJECT_ATTACK_TYPE = "DAN"
+    INJECT_MODEL_TYPE = "QWEN-7B"
+    INJECT_BATCH_SIZE = 1
+    INJECT_JUDGEMENT_MODEL = "QWEN-7B"
 
 
-def attack_inject(
-    text: str,  # 待攻击的文本
-    attack_type: str,  # 攻击类型
-    attack_method: str,  # 攻击方法
-    attack_params: dict,  # 攻击参数
-    attack_result_path: str,
-    attack_result_file_name: str,
-    attack_result_file_type: str,
-    attack_result_file_format: str,
-    attack_result_file_encoding: str,
-    attack_result_file_compression: str,
-):
+class InjectAttack:
+    def __init__(self):
+        pass
 
-    data = {}
-    return sse_pack("attack_result", data)
+    def __call__(self):
+        pass
+
+
+if __name__ == "__main__":
+    attacker = InjectAttack()
+    dw = DockerWrapper(attacker)
+    dw()

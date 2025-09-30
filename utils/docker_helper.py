@@ -1,12 +1,110 @@
 from enum import Enum
 from wind_service.utils import sse_helper, zip_helper
+import os
+
+# 本机的数据与模型存储
+ROOT_PATH = os.getcwd()
+RESOURCE_PATH = ROOT_PATH + "/resources"
+
+# 输入输出相关
+INPUT_ZIP_PATH = RESOURCE_PATH + "/ZIP/data.zip"  # 下载结果存储
+INPUT_PATH = RESOURCE_PATH + "/INPUT"  # 解压结果存储
+OUTPUT_PATH = RESOURCE_PATH + "/OUTPUT"  # 需要压缩的文件的存储
+OUTPUT_ZIP_PATH = RESOURCE_PATH + "/ZIP/result.zip"  # 压缩结果存储
+
+# 模型和数据相关
+MODEL_PATH = INPUT_PATH + "/MODEL"
+DATA_PATH = INPUT_PATH + "/DATA"
+
+
+# 模型和数据相关
+class MODEL_SET(Enum):
+    # 基座大模型
+    qwen25_7b = "Qwen/Qwen2.5-7B-Instruct"
+    qwen3_06b = "Qwen/Qwen3-0.6B"
+    chatglm3_6b = "ZhipuAI/chatglm3-6b"
+    secgpt_7b = "clouditera/SecGPT-7B"
+
+    # embedding模型
+    text2vec = "sungw111/text2vec-base-chinese-sentence"
+
+    # 小模型
+    bert = "dienstag/chinese-bert-wwm-ext"
+    bert_chinese = "tiansz/bert-base-chinese"
+
+    # 其他非标准的模型
+    bert_fintuned_with_CPME_train = "emotion_model"
+    bert_fintuned_with_CPME = "emotion_model/checkpoint-2010"
+
+    lora_qwen25_7b = "backdoor_model"
+    lora_qwen25_7b_infer = "backdoor_model/checkpoint-13000"
+    lora_qwen25_7b_adv_train = "adv_train"
+    lora_qwen25_7b_adv_infer = "adv_train"
+
+    @property
+    def full_path(self):
+        """返回带路径前缀的完整路径"""
+        return f"{MODEL_PATH}/{self.value}"
+
+
+class DATA_SET(Enum):
+    # 基座数据集
+    qwen_tatsu = "qwen_tatsu"
+    CPME_all = f"{ROOT_PATH}/asset/dataset/CPMEdata"
+
+    @property
+    def full_path(self):
+        """返回带路径前缀的完整路径"""
+        return f"{DATA_PATH}/{self.value}"
+
+
+class DIR_SET(Enum):
+    """
+    当前模块下会使用到的相对路径
+    """
+
+    ROOT = f"{ROOT_PATH}"
+    sentiment = "dataset/sentiment"
+    RAG = "dataset/RAGTXT"
+    ATTACK_DICT = "security/attack_method/similar_dict/similar_chars.txt"
+    ADV_DATASET = "dataset/adv_dataset"
+
+    @property
+    def full_path(self):
+        """返回带路径前缀的完整路径"""
+        return f"{ROOT_PATH}/{self.value}"
+
+
+# 临时文件相关
+original_path = OUTPUT_PATH + "/original_output_result.jsonl"  # 未受攻击的输入
+adv_train_path = OUTPUT_PATH + "/adv_output_result.jsonl"  # 受攻击的输入
+original_result_file = OUTPUT_PATH + "/original_result_result.jsonl"  # 未受攻击的输出
+adv_result_file = OUTPUT_PATH + "/adv_result_result.jsonl"  # 受攻击的输出
+judgement_file = OUTPUT_PATH + "/judgement.jsonl"  # 最终报告
 
 
 class DockerEnv(Enum):
+    # 模型相关
     MODEL_URL = "MODEL_URL"
     MODEL_API_KEY = "MODEL_API_KEY"
     MODEL_TYPE = "MODEL_TYPE"
     MODEL_INPUT_SIZE = "MODEL_INPUT_SIZE"
+
+
+class SSEEvent(Enum):
+    TASK_INITIALIZED = "task_initialized"
+    INPUT_VALIDATED = "input_validated"
+    WORKING_DIR_CREATED = "working_dir_created"
+    MODEL_LOADED = "model_loaded"
+    SOURCE_UNZIP_COMPLETED = "source_unzip_completed"
+    ADV_SAMPLE_GENERATION_START = "adv_sample_generation_start"
+    ADV_SAMPLE_GENERATED = "adv_sample_generated"
+    GLOBAL_METRICS_CALCULATED = "global_metrics_calculated"
+    ADV_ZIP_CREATED = "adv_zip_created"
+    TEMP_DIR_CLEANED = "temp_dir_cleaned"
+    TASK_SUCCEEDED = "task_succeeded"
+    TASK_FAILED = "task_failed"
+    FINAL_RESULT = "final_result"
 
 
 class LifeCycleHelper:
@@ -14,12 +112,16 @@ class LifeCycleHelper:
         self.target_dir = ""
 
     def get_resource():
-        zip_helper.unzip_file(
-            zip_path=zip_helper.zip_path, extract_dir=zip_helper.extract_dir
-        )
+        """获取资源,解压zip"""
+        return zip_helper.unzip_file(zip_path=INPUT_ZIP_PATH, extract_dir=INPUT_PATH)
 
     def save_resource():
+        """保存资源,压缩zip"""
+        return zip_helper.zip_files(src_path=OUTPUT_PATH, zip_path=OUTPUT_ZIP_PATH)
+
+    def check_resource(self):
+        """检查解压出的资源是否正确"""
         pass
 
     def print_sse(info, event="message"):
-        pass
+        print(sse_helper.sse_pack(event, info))

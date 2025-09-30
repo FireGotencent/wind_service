@@ -1,4 +1,3 @@
-from wind_service.utils.file_path import CURR_PATH
 import random
 
 

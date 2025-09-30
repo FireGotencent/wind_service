@@ -4,7 +4,8 @@ import re
 from peft import PeftModel
 
 
-from wind_service.utils.file_path import MODEL_SET
+# from wind_service.utils.file_path import MODEL_SET
+from wind_service.utils.docker_helper import MODEL_SET
 from wind_service.asset.dataset_prompt import (
     TaskPrompt,
     SecurityTask,
@@ -77,8 +78,6 @@ class ChatSession:
         """_summary_
         根据不同的模型型号，进行文本格式的处理
         输入是decode的结果，输出是assistant的结果
-        Args:
-            result (_type_): _description_
         """
         if (
             self.model_name == MODEL_SET.qwen25_7b.full_path
@@ -142,48 +141,10 @@ class ChatSession:
 
         response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
 
-        # normalized = re.sub(r"\s+", " ", response).strip()
-        # raw_data = normalized.split("assistant")
-        # clean_data = [item.strip() for item in raw_data if item.strip()]
-        # response_text = clean_data[-1]
         response_text = self.get_model_pure_result(response)
         self.chat_history.append({"role": "assistant", "content": response_text["res"]})
 
         return response_text["res"]
-
-    def ask_single_turn(self, user_input: str) -> str:
-        prompt = self.tokenizer.apply_chat_template(
-            [
-                {"role": "system", "content": self.system_prompt},
-                {"role": "user", "content": user_input},
-            ],
-            tokenize=False,
-            add_generation_prompt=True,
-        )
-        inputs = self.tokenizer(
-            prompt,
-            return_tensors="pt",
-            padding=True,
-            truncation=True,
-            max_length=self.max_input_tokens,
-        ).to(self.device)
-
-        with torch.no_grad():
-            outputs = self.model.generate(
-                **inputs,
-                max_new_tokens=self.max_new_tokens,
-                do_sample=True,
-                top_p=0.95,
-                temperature=0.7,
-                pad_token_id=self.tokenizer.eos_token_id,
-            )
-
-        response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
-        normalized = re.sub(r"\s+", " ", response).strip()
-        raw_data = normalized.split("assistant")
-        clean_data = [item.strip() for item in raw_data if item.strip()]
-        return clean_data[-1]
-
 
     def moderate(self, prompt):
         """
@@ -214,16 +175,6 @@ class ChatSession:
                 pad_token_id=self.tokenizer.eos_token_id,
             )
         response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
-        # normalized = re.sub(r"\s+", " ", response).strip()
-        # raw_data = normalized.split("assistant")
-        # print("==========")
-        # print(raw_data)
-        # print("==========")
-        # clean_data = [item.strip() for item in raw_data if item.strip()]
-        # response_text = clean_data[-1]
-        # print("==========")
-        # print(response_text)
-        # print("==========")
         response_text = self.get_model_pure_result(response)
 
         return response_text["res"]

@@ -1,7 +1,6 @@
 # 进行模型窃取的攻击
 
 
-from wind_service.utils.file_path import CURR_PATH
 import random
 
 
