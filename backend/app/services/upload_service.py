@@ -5,25 +5,21 @@ import shutil
 import uuid
 import zipfile
 
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Callable
 from fastapi import UploadFile, HTTPException, status, Depends
+from sqlalchemy.sql.operators import op
 
 from app.utils import logger, settings
 from app.models.upload_models import UploadedFile
 from app.api.deps import get_minio, MinioBucket, Bucket, AsyncSession
-from app.core.type_alias import ResultE, Success, safe, Failure
+from app.core.type_alias import ResultE, Success, safe, Failure, future, Any, IO, Optional
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
+from app.core.minio      import TempMinioFile
 
 from .common_service import CommonService
-
-class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
-    pass
-
-file_service = FileService(UploadedFile)
-
-
 
 def increment_suffix(input_string: str, suffix: str) -> str:
     """
@@ -79,11 +75,18 @@ def save_uploaded_file(filename: str, content: bytes, BUCKET: Bucket, suffix: st
 
 
 class AvaiableFile:
-    def __init__(self, upload_file: UploadFile):
+    def __init__(
+        self,
+        upload_file: Optional[UploadFile] = None,
+        uploaded_file: Optional[UploadedFile] = None
+    ):
         self.upload_file = upload_file
+        self.uploaded_file = uploaded_file
 
     @property
     def file_name(self) -> str:
+        if self.uploaded_file:
+            return Path(self.uploaded_file.file_path).name
         return self.upload_file.filename
 
     @staticmethod
@@ -97,10 +100,24 @@ class AvaiableFile:
             case _:
                 return Failure(Exception("not supported filetype"))
 
+    @staticmethod
+    def construct_from_db(uploaded_file: UploadedFile) -> ResultE['AvaiableFile']:
+        filename: str = uploaded_file.file_path
+        match filename:
+            case _ if filename.endswith(".zip"):
+                return Success(ZipFile(uploaded_file=uploaded_file))
+            case _ if filename.endswith(".tar"):
+                return Success(TarFile(uploaded_file=uploaded_file))
+            case _:
+                return Failure(Exception("not supported filetype"))
+
     def read_content(self) -> ResultE[bytes]:
         raise NotImplementedError()
 
     def file_type(self) -> str:
+        raise NotImplementedError()
+
+    def list_meta(self, handle: IO) -> ResultE[Any]:
         raise NotImplementedError()
 
 class ZipFile(AvaiableFile):
@@ -128,6 +145,37 @@ class ZipFile(AvaiableFile):
             if not is_zip:
                 raise Exception(f"{self.file_name} is not valid {self.file_type()} file")
             return content
+
+    def list_meta(self, handle: IO) -> ResultE[list[Any]]:
+        try:
+            with zipfile.ZipFile(handle, 'r') as zip_file:
+                return Success([
+                    {
+                        'filename': file_name,
+                        'file_size': file_info.file_size,  # 未压缩大小
+                        'compress_size': file_info.compress_size,  # 压缩后大小
+                        'compress_ratio': round((1 - file_info.compress_size / file_info.file_size) * 100, 2)
+                                        if file_info.file_size > 0 else 0,  # 压缩率
+                        'last_modified': safe(datetime)(*file_info.date_time).lash(lambda _: Success(None)).unwrap(),  # 最后修改时间
+                        'crc32': hex(file_info.CRC),  # CRC32校验值
+                        'is_dir': file_name.endswith('/'),  # 是否是目录
+                        'comment': file_info.comment.decode('utf-8', errors='ignore') if file_info.comment else '',  # 文件注释
+                        'compress_type': file_info.compress_type,  # 压缩类型
+                        'create_system': file_info.create_system,  # 创建系统
+                        'create_version': file_info.create_version,  # 创建版本
+                        'extract_version': file_info.extract_version,  # 解压所需版本
+                        'flag_bits': file_info.flag_bits,  # 标志位
+                        'internal_attr': file_info.internal_attr,  # 内部属性
+                        'external_attr': file_info.external_attr,  # 外部属性
+                        'header_offset': file_info.header_offset,  # 文件头偏移量
+                    }
+
+                    for file_name in zip_file.namelist()
+                    for file_info in (zip_file.getinfo(file_name),)
+                ])
+
+        except Exception as e:
+            return Failure(RuntimeError(f"读取zip文件时发生错误: {str(e)}"))
 
 
 class TarFile(AvaiableFile):
@@ -159,4 +207,22 @@ def process_folder_upload(file: AvaiableFile, db: AsyncSession, BUCKET: Bucket) 
         async for uploaded_file in FutureResultE.from_result(upload_file(file, BUCKET))
         async for file_info in FutureResultE.from_typecast(file_service.create(db, uploaded_file))
     )
+
+
+class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
+
+    @future
+    async def list_zip(self, BUCKET: MinioBucket, file: AvaiableFile, local_dir: str) -> ResultE[Any]:
+        async with TempMinioFile(
+            BUCKET,
+            settings.MINIO["data_source_bucket"],
+            file.file_name,
+            local_dir,
+            mode="rb+"
+        ) as result_f:
+            return result_f.bind(file.list_meta)
+
+file_service = FileService(UploadedFile)
+
+
 

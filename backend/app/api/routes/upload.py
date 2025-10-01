@@ -1,5 +1,6 @@
 # app/api/endpoints/folder_upload.py
 import base64
+import tempfile
 
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -8,11 +9,13 @@ from typing import List
 from app.models.upload_models import UploadedFile
 from app.api.deps import get_async_db, MinioBucket, get_minio, AsyncSession
 from app.core.config import settings
+from app.core.minio  import TempMinioFile
 from app.core.type_alias import result_into_response, ResultE
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
 from app.services.upload_service import process_folder_upload, AvaiableFile, file_service
 from app.services.task_service import generator_to_async
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
+from app.utils import logger
 
 from returns.pipeline import is_successful
 
@@ -84,4 +87,21 @@ async def get_uploaded_folder(
         headers={
             "Content-Disposition": f"attachment; filename={file.file_path.split('/')[-1]}"
         }
+    )
+
+@router.post("/list", status_code=status.HTTP_200_OK)
+async def list_file(
+    file_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    BUCKET: MinioBucket = Depends(get_minio)
+):
+    return await future_result_into_response(
+        FutureResultE.do(
+            f
+            async for file in FutureResultE.from_typecast(
+                file_service.get(db, file_id)
+                .map(lambda res: res.bind(AvaiableFile.construct_from_db))
+            )
+            async for f    in FutureResultE.from_typecast(file_service.list_zip(BUCKET, file, tempfile.mkdtemp()))
+        )
     )
