@@ -2,18 +2,20 @@ import time
 import asyncio
 import aiofiles
 import aiofiles.os
+import tempfile
+import zipfile
 
 from io import BytesIO
-from contextlib import asynccontextmanager
-from anyio.to_thread import run_sync
 from minio import Minio
 from minio.error import S3Error
 from io import BytesIO
 from pathlib import Path
 from typing import Optional
+from anyio.to_thread import run_sync
 
 from app.core.config import settings
 from app.core.type_alias import ResultE, safe, Success, Failure, future, IO
+from app.core.type_alias import is_successful
 from app.utils import logger
 
 
@@ -67,6 +69,23 @@ class MinioBucket:
                                          len(binary)
                                          )
                 return Success(r)
+            except Exception:
+                logger.exception(f"Fail to put {bucket}/{fnm}:")
+                self.__open__()
+                time.sleep(1)
+        return Failure(Exception(f"Fail to put {bucket}/{fnm}:"))
+
+    def fput(self, bucket, fnm, file_path) -> ResultE['ObjectWriteResult']:
+        for _ in range(3):
+            try:
+                if not self.conn.bucket_exists(bucket):
+                    self.conn.make_bucket(bucket)
+
+                return Success(self.conn.fput_object(
+                    bucket_name=bucket,
+                    object_name=fnm,
+                    file_path=file_path,
+                ))
             except Exception:
                 logger.exception(f"Fail to put {bucket}/{fnm}:")
                 self.__open__()
@@ -147,10 +166,10 @@ class MinioBucket:
             return Success(file_path)
         except S3Error as e:
             logger.error(f"Failed to download {object_name}: {e}")
-            return Failure(f"S3Error: {e}")
+            return Failure(Exception(f"S3Error: {e}"))
         except Exception as e:
             logger.error(f"Unexpected error downloading {object_name}: {e}")
-            return Failure(f"Unexpected error: {e}")
+            return Failure(Exception(f"Unexpected error: {e}"))
 
     async def remove_local_file(self, file_path: str) -> ResultE[bool]:
         """异步删除本地文件"""
@@ -160,7 +179,17 @@ class MinioBucket:
             return Success(True)
         except Exception as e:
             logger.error(f"Failed to remove local file {file_path}: {e}")
-            return Failure(f"Failed to remove file: {e}")
+            return Failure(Exception(f"Failed to remove file: {e}"))
+
+    async def remove_local_empty_dir(self, file_path: str) -> ResultE[bool]:
+        """异步删除本地文件"""
+        try:
+            await run_sync( Path(file_path).rmdir)
+            logger.info(f"Successfully removed local file: {file_path}")
+            return Success(True)
+        except Exception as e:
+            logger.error(f"Failed to remove local file {file_path}: {e}")
+            return Failure(Exception(f"Failed to remove file: {e}"))
 
 
 
@@ -179,7 +208,9 @@ class TempMinioFile:
         self.minio_bucket = minio_bucket
         self.bucket_name = bucket_name
         self.object_name = object_name
-        self.local_dir = local_dir or "/tmp"
+        self.local_dir = local_dir
+        if self.local_dir is None:
+            self.temp_dir = tempfile.mkdtemp()
         self.filename = filename or object_name.split('/')[-1]
         self.mode = mode
         self.file_path: Optional[str] = None
@@ -189,10 +220,10 @@ class TempMinioFile:
     async def __aenter__(self) -> ResultE[IO]:
         """进入上下文，下载文件并返回可读写的文件句柄"""
         # 确保目录存在
-        await run_sync(lambda  ok:Path(self.local_dir).mkdir(exist_ok=ok), True)
+        await run_sync(lambda  ok:Path(self.local_dir or self.temp_dir).mkdir(exist_ok=ok), True)
 
         # 构建完整文件路径
-        self.file_path = str(Path(self.local_dir) / self.filename)
+        self.file_path = str((Path(self.local_dir or self.temp_dir) / self.filename).absolute())
 
         # 下载文件
         result = await self.minio_bucket.download_file(
@@ -202,7 +233,7 @@ class TempMinioFile:
         )
 
         if isinstance(result, Failure):
-            return result.alt(lambda err: f"Failed to download file: {err}")
+            return result.alt(lambda err: Exception(f"Failed to download file: {err}"))
 
         # 以指定模式异步打开文件，返回文件句柄
         self.file_handle = open(self.file_path, self.mode)
@@ -217,9 +248,14 @@ class TempMinioFile:
         # 然后删除临时文件
         if self.file_path and Path(self.file_path).exists():
             await self.minio_bucket.remove_local_file(self.file_path)
+        if self.local_dir is None:
+            await self.minio_bucket.remove_local_empty_dir(str(self.temp_dir))
 
         # 如果发生异常，记录但不阻止异常传播
         if exc_type:
             logger.warning(f"Exception in TempMinioFile context: {exc_type.__name__}: {exc_val}")
 
-        return True  # 抑制异常
+        return False  # 抑制异常
+
+
+

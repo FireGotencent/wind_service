@@ -1,18 +1,23 @@
 # app/api/endpoints/folder_upload.py
 import base64
 import tempfile
+import asyncio
+import aiofiles
+import json
 
-from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
-from fastapi.responses import StreamingResponse
+from contextlib import asynccontextmanager
+from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status, Request
+from fastapi.responses import StreamingResponse, JSONResponse
 from typing import List
+from pathlib import Path
 
 from app.models.upload_models import UploadedFile
 from app.api.deps import get_async_db, MinioBucket, get_minio, AsyncSession
 from app.core.config import settings
 from app.core.minio  import TempMinioFile
-from app.core.type_alias import result_into_response, ResultE
+from app.core.type_alias import result_into_response, ResultE, Success, Any
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
-from app.services.upload_service import process_folder_upload, AvaiableFile, file_service
+from app.services.upload_service import process_folder_upload, AvaiableFile, file_service, TempLocalFile
 from app.services.task_service import generator_to_async
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
 from app.utils import logger
@@ -89,8 +94,9 @@ async def get_uploaded_folder(
         }
     )
 
+
 @router.post("/list", status_code=status.HTTP_200_OK)
-async def list_file(
+async def list_file_meta(
     file_id: str,
     db: AsyncSession = Depends(get_async_db),
     BUCKET: MinioBucket = Depends(get_minio)
@@ -98,10 +104,71 @@ async def list_file(
     return await future_result_into_response(
         FutureResultE.do(
             f
-            async for file in FutureResultE.from_typecast(
+            async for file in file_service.get_avaiable_file(db, file_id)
+            async for f    in FutureResultE.from_typecast(file_service.list_meta(BUCKET, file))
+        )
+    )
+
+@router.post("/get", status_code=status.HTTP_200_OK)
+async def get_file(
+    file_id: str,
+    file_path: str,
+    request: Request,
+    db: AsyncSession = Depends(get_async_db),
+    BUCKET: MinioBucket = Depends(get_minio)
+):
+    async def stream_data(file: AvaiableFile):
+        async with TempLocalFile(
+            file,
+            BUCKET,
+            settings.MINIO["data_source_bucket"],
+            file.file_name,
+        ) as dir:
+            if not is_successful(dir):
+                logger.error(f"下载文件{file_path}失败: {str(dir.failure())}")
+                return
+                # yield json.dumps({"status": "error", "msg": str(dir.failure())}, ensure_ascii=False)
+            full_path = Path(dir.unwrap() + '/' + file_path)
+            if not full_path.exists():
+                logger.error(f"{file.file_name}中不存在{file_path}")
+                return
+            async with aiofiles.open(full_path, mode="rb+") as handle:
+                while True:
+                    chunk = await handle.read(8192)
+                    yield chunk
+                    if await request.is_disconnected():
+                        break
+                    if not chunk:
+                        break
+
+    return await future_result_into_response(
+        file_service.get_avaiable_file(db, file_id)
+        .map(lambda file:
+            StreamingResponse(
+                stream_data(file),
+                headers={
+                    "Content-Disposition": f"attachment; filename={file.file_name.split('/')[-1]}"
+                }
+            )
+        )
+    )
+
+@router.post("/put", status_code=status.HTTP_200_OK)
+async def put_file(
+    file_id: str,
+    file: UploadFile,
+    db: AsyncSession = Depends(get_async_db),
+    BUCKET: MinioBucket = Depends(get_minio)
+):
+    return await future_result_into_response(
+        FutureResultE.do(
+            {
+                "status": "success"
+            }
+            async for avaiablefile in FutureResultE.from_typecast(
                 file_service.get(db, file_id)
                 .map(lambda res: res.bind(AvaiableFile.construct_from_db))
             )
-            async for f    in FutureResultE.from_typecast(file_service.list_zip(BUCKET, file, tempfile.mkdtemp()))
+            async for _ in FutureResultE.from_typecast(file_service.put_file(BUCKET, avaiablefile, file))
         )
     )

@@ -14,7 +14,20 @@ from app.core import security
 from app.core.config import settings
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# 创建格式化器，定义日志输出格式
+formatter = logging.Formatter(
+    "%(asctime)s - %(name)s - %(levelname)s - %(module)s:%(funcName)s:%(lineno)d - %(message)s"
+)
+logger = logging.getLogger()
+logger.handlers.clear()
+# 控制台处理器 (StreamHandler)
+console_handler = logging.StreamHandler()
+console_handler.setLevel(logging.DEBUG)  # 控制台输出 DEBUG 级别及以上
+console_handler.setFormatter(formatter)
+
+# 将处理器添加到 Logger
+logger.addHandler(console_handler)
+
 
 
 @dataclass
