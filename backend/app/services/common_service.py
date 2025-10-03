@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import TypeVar, Generic, Sequence, Any, Sequence
 from app.api.deps import Session, AsyncSession
 from fastapi import HTTPException, status, Depends
@@ -99,6 +100,7 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
             obj_data = obj_in.model_dump(exclude_unset=True)
             for key, value in obj_data.items():
                 setattr(db_obj, key, value)
+            db_obj.updated_at = datetime.now()
             db.add(db_obj)
             await db.commit()
             await db.refresh(db_obj)

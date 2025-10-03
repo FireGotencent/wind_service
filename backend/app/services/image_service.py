@@ -1,13 +1,18 @@
 import docker
+import time
+import anyio
+import asyncio
 
+from contextlib import contextmanager, asynccontextmanager
 from .common_service import CommonService
 from fastapi import Depends
 from anyio.to_thread             import run_sync
 from app.api.deps import get_db, MinioBucket, get_minio, AsyncSession
 from app.models.docker_models import DockerImage
-from app.schemas.docker_models import DockerImageCreate, DockerImageUpdate 
-from app.core.type_alias import ResultE, Success, Failure, safe, asyncify, future, FutureResultE
+from app.schemas.docker_models import DockerImageCreate, DockerImageUpdate
+from app.core.type_alias import ResultE, Success, Failure, safe, asyncify, future, FutureResultE, unwrap_result, Optional, is_successful
 from app.core.config import settings
+from app.utils import logger
 
 class ImageService(CommonService[DockerImage, DockerImage, DockerImage]):
     """
@@ -50,5 +55,64 @@ class ImageService(CommonService[DockerImage, DockerImage, DockerImage]):
             async for image in FutureResultE.from_result(self._get_image(id).alt(lambda err: Exception(f"no such {id} image: {err}")))
             async for docker in FutureResultE.from_typecast(self.create(db, DockerImage(image_id=str(image.id), tags=image.tags)))
         )
+
+    def new_container(self, image_id: str, tag: Optional[str]):
+        return self.docker_client.containers.run(
+            image_id,
+            entrypoint="sleep",
+            command=[str(settings.image_fs_timeout)],
+            name=f'image_fs_{"_".join(tag.split(":"))}' if tag else None,
+            detach=True,
+            remove=True,
+            ports=None,
+        )
+
+    @future
+    async def update_image_sha_id(self, db: AsyncSession, image: DockerImage, sha_id: str) -> ResultE[DockerImage]:
+        image.image_id = sha_id
+        return (await self.update(db, db_obj=image, obj_in=image))._inner_value
+
+    async def open_container(self, image_id: str, tag: Optional[str], update_func):
+        async def commit_and_make_container(container):
+            if tag:
+                repo, _tag = tag.split(":")
+                image = container.commit(repo, _tag)
+                a = (await update_func(image.id))._inner_value
+                logger.info(f"{a = }")
+            return self.new_container(image_id, tag)
+
+        container_res = safe(self.docker_client.containers.get)(f'image_fs_{"_".join(tag.split(":"))}' if tag else None)
+        if is_successful(container_res):
+            container = container_res.unwrap()
+            if container.status != 'running':
+                container = await commit_and_make_container(container)
+        else:
+            container = self.new_container(image_id, tag)
+        return Success(container)
+
+    @asynccontextmanager
+    async def open_image_as_container(
+        self,
+        db: AsyncSession,
+        image_id: str,
+        flush: bool
+    ):
+        docker_image = unwrap_result((await self.get(db, image_id))._inner_value)
+        container = unwrap_result(
+            await self.open_container(
+                docker_image.image_id,
+                tag=docker_image.tags[-1] if (docker_image.tags) else None,
+                update_func=lambda sha_id: self.update_image_sha_id(db, image, sha_id)
+            )
+        )
+        yield container
+        if flush:
+            repo, tag = docker_image.tags[-1].split(":") if docker_image.tags else (None, None)
+            image = container.commit(repo, tag)
+            docker_image.image_id = image.id
+            unwrap_result((await self.update(db, db_obj=docker_image, obj_in=docker_image))._inner_value)
+
+    async def copy(self, container, path: str, data):
+        return await run_sync(container.put_archive, path, data)
 
 image_service = ImageService()

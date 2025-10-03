@@ -123,5 +123,7 @@ class Settings(BaseSettings):
         "data_source_bucket": "data-source"
     }
 
+    image_fs_timeout: int = 600
+
 
 settings = Settings()  # type: ignore

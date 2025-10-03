@@ -8,7 +8,6 @@ import json
 from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status, Request
 from fastapi.responses import StreamingResponse, JSONResponse
-from typing import List
 from pathlib import Path
 
 from app.models.upload_models import UploadedFile
@@ -17,7 +16,7 @@ from app.core.config import settings
 from app.core.minio  import TempMinioFile
 from app.core.type_alias import result_into_response, ResultE, Success, Any
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
-from app.services.upload_service import process_folder_upload, AvaiableFile, file_service, TempLocalFile
+from app.services.upload_service import process_folder_upload, AvaiableFile, file_service, open_archive_fs
 from app.services.task_service import generator_to_async
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
 from app.utils import logger
@@ -51,7 +50,7 @@ async def upload_folder(
     )
     return await future_result_into_response(result)
 
-@router.get("/uploaded-folders", response_model=List[UploadedFolderResponse])
+@router.get("/uploaded-folders", response_model=list[UploadedFolderResponse])
 async def get_uploaded_folders(
     skip: int = 0,
     limit: int = 100,
@@ -90,7 +89,7 @@ async def get_uploaded_folder(
     return StreamingResponse(
         generator_to_async(stream),
         headers={
-            "Content-Disposition": f"attachment; filename={file.file_path.split('/')[-1]}"
+            "Content-Disposition": f"attachment; filename={Path(file.file_path).name}"
         }
     )
 
@@ -118,7 +117,7 @@ async def get_file(
     BUCKET: MinioBucket = Depends(get_minio)
 ):
     async def stream_data(file: AvaiableFile):
-        async with TempLocalFile(
+        async with open_archive_fs(
             file,
             BUCKET,
             settings.MINIO["data_source_bucket"],
@@ -147,7 +146,7 @@ async def get_file(
             StreamingResponse(
                 stream_data(file),
                 headers={
-                    "Content-Disposition": f"attachment; filename={file.file_name.split('/')[-1]}"
+                    "Content-Disposition": f"attachment; filename={Path(file.file_name).name}"
                 }
             )
         )
@@ -160,15 +159,22 @@ async def put_file(
     db: AsyncSession = Depends(get_async_db),
     BUCKET: MinioBucket = Depends(get_minio)
 ):
+    def update_hash(uploaded_file: UploadedFile):
+        return file_service.update_meta(BUCKET, db, uploaded_file)
+
     return await future_result_into_response(
         FutureResultE.do(
-            {
-                "status": "success"
-            }
+            avaiablefile.uploaded_file
             async for avaiablefile in FutureResultE.from_typecast(
                 file_service.get(db, file_id)
                 .map(lambda res: res.bind(AvaiableFile.construct_from_db))
             )
-            async for _ in FutureResultE.from_typecast(file_service.put_file(BUCKET, avaiablefile, file))
+            async for _ in FutureResultE.from_typecast(
+                file_service.put_file(
+                    BUCKET,
+                    avaiablefile,
+                    file
+                )(lambda _: update_hash( avaiablefile.uploaded_file))
+            )
         )
     )

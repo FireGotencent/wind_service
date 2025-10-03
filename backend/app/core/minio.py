@@ -15,7 +15,7 @@ from anyio.to_thread import run_sync
 
 from app.core.config import settings
 from app.core.type_alias import ResultE, safe, Success, Failure, future, IO
-from app.core.type_alias import is_successful
+from app.core.type_alias import is_successful, Any
 from app.utils import logger
 
 
@@ -192,6 +192,62 @@ class MinioBucket:
             return Failure(Exception(f"Failed to remove file: {e}"))
 
 
+    @future
+    async def get_object_metadata(self, bucket_name: str, object_name: str) -> ResultE[dict[str, Any]]:
+        """
+        异步获取指定对象的元数据
+
+        Args:
+            bucket_name: 存储桶名称
+            object_name: 对象名称
+
+        Returns:
+            ResultE[Dict]: 包含对象元数据的字典，如果失败则返回Failure
+        """
+        for attempt in range(3):
+            try:
+                # 使用线程池执行同步的stat_object操作
+                metadata = await run_sync(
+                    self.conn.stat_object,
+                    bucket_name,
+                    object_name
+                )
+
+                # 将元数据转换为字典格式
+                metadata_dict = {
+                    'bucket_name': metadata.bucket_name,
+                    'object_name': metadata.object_name,
+                    'size': metadata.size,
+                    'etag': metadata.etag,
+                    'last_modified': metadata.last_modified,
+                    'content_type': metadata.content_type,
+                    'metadata': dict(metadata.metadata) if metadata.metadata else {}
+                }
+
+                logger.info(f"Successfully retrieved metadata for {bucket_name}/{object_name}")
+                return Success(metadata_dict)
+
+            except S3Error as e:
+                if e.code in ["NoSuchKey", "NoSuchBucket", "ResourceNotFound"]:
+                    logger.warning(f"Object not found: {bucket_name}/{object_name}: {e}")
+                    return Failure(Exception(f"Object not found: {e}"))
+                else:
+                    logger.error(f"S3Error retrieving metadata for {bucket_name}/{object_name}: {e}")
+                    if attempt == 2:  # 最后一次尝试
+                        return Failure(Exception(f"S3Error: {e}"))
+            except Exception as e:
+                logger.error(f"Unexpected error retrieving metadata for {bucket_name}/{object_name} (attempt {attempt + 1}): {e}")
+                if attempt == 2:  # 最后一次尝试
+                    return Failure(Exception(f"Unexpected error: {e}"))
+
+            # 如果不是最后一次尝试，则重新连接并等待后重试
+            if attempt < 2:
+                await run_sync(self.__open__)
+                await asyncio.sleep(1)
+
+        return Failure(Exception(f"Failed to retrieve metadata for {bucket_name}/{object_name} after 3 attempts"))
+
+
 
 class TempMinioFile:
     """异步上下文管理器，用于临时下载MINIO文件并在退出时自动清理"""
@@ -211,7 +267,7 @@ class TempMinioFile:
         self.local_dir = local_dir
         if self.local_dir is None:
             self.temp_dir = tempfile.mkdtemp()
-        self.filename = filename or object_name.split('/')[-1]
+        self.filename = filename or Path(object_name).name
         self.mode = mode
         self.file_path: Optional[str] = None
         # self.file_handle: Optional[aiofiles.threadpool.binary.AsyncBufferedIOBase] = None

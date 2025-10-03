@@ -20,7 +20,7 @@ from anyio.to_thread import run_sync
 from app.utils import logger, settings
 from app.models.upload_models import UploadedFile
 from app.api.deps import get_minio, MinioBucket, Bucket, AsyncSession
-from app.core.type_alias import ResultE, Success, safe, Failure, future, Any, IO, Optional, Future
+from app.core.type_alias import ResultE, Success, safe, Failure, future, Any, IO, Optional, Future, ReaderFutureResultE, Reader
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
 from app.core.minio      import TempMinioFile, MinioBucket
 
@@ -93,6 +93,23 @@ class AvaiableFile:
         if self.uploaded_file:
             return Path(self.uploaded_file.file_path).name
         return self.upload_file.filename
+
+    @property
+    def file_path(self) -> str:
+        if self.uploaded_file:
+            return self.uploaded_file.file_path
+        return self.upload_file.filename
+
+    @staticmethod
+    def construct_unsafe(upload_file: UploadFile) -> 'AvaiableFile':
+        filename: str = upload_file.filename
+        match filename:
+            case _ if filename.endswith(".zip"):
+                return ZipFile(upload_file)
+            case _ if filename.endswith(".tar"):
+                return TarFile(upload_file)
+            case _:
+                raise Exception(f"not supported filetype: {filename}")
 
     @staticmethod
     def construct(upload_file: UploadFile) -> ResultE['AvaiableFile']:
@@ -223,25 +240,18 @@ class ZipFile(AvaiableFile):
         if not dir_path.is_dir():
             raise NotADirectoryError(f"路径不是目录: {dir_path}")
 
-        # 记录起始位置
-        start_position = handle.tell()
-
         # 创建 zip 文件并写入文件句柄
         with zipfile.ZipFile(handle, 'w', zipfile.ZIP_DEFLATED) as zipf:
             # 遍历目录中的所有文件（包括子目录）
-            for file_path in dir_path.rglob('*'):
-                if Path(handle.name).name == file_path.name:
+            for path in dir_path.rglob('*'):
+                if Path(handle.name).name == path.name:
                     continue
-                if file_path.is_file():
+                if path.is_file():
                     # 计算在 zip 文件中的相对路径
-                    arcname = file_path.relative_to(dir_path)
+                    arcname = path.relative_to(dir_path)
                     # 将文件添加到 zip 中
-                    zipf.write(file_path, arcname)
-
-        # 计算写入的字节数
-        end_position = handle.tell()
-        bytes_written = end_position - start_position
-        return bytes_written
+                    zipf.write(path, arcname)
+        return 0
 
     @future
     async def pre_call(self, handle: IO, dir: str) -> ResultE[list[str]]:
@@ -253,15 +263,22 @@ class ZipFile(AvaiableFile):
         if not is_successful(bucket):
             return bucket
 
-        a = await run_sync(self.compress, handle, dir)
-        b = await run_sync(
-            bucket.unwrap().fput,
-            settings.MINIO["data_source_bucket"],
-            Path(handle.name).name,
-            handle.name,
-        )
-        logger.info(f"{a = } {b.unwrap() = }, {Path(dir).name + '/' + Path(handle.name).name = }")
-        return a.bind(lambda _: b)
+        return (await FutureResultE.do(
+            b
+            async for _ in FutureResultE.from_typecast(Future(
+                run_sync(self.compress, handle, dir)
+                )
+            )
+            async for b in FutureResultE.from_typecast(Future(
+                    run_sync(
+                        bucket.unwrap().fput,
+                        settings.MINIO["data_source_bucket"],
+                        self.file_name,
+                        handle.name
+                    )
+                )
+            )
+        ))._inner_value
 
 
 class TarFile(AvaiableFile):
@@ -310,6 +327,17 @@ class TarFile(AvaiableFile):
         """
         return await run_sync(self._list_meta, handle)
 
+    @staticmethod
+    def from_upload_file(file: UploadFile):
+        if ( (not file.filename)
+            or (not file.filename.endswith(".tar"))
+            or (not file.filename.endswith(".tar.gz"))
+            or (not tarfile.is_tarfile(file.file))):
+            raise HTTPException(
+                status_code=status.HTTP_406_NOT_ACCEPTABLE,
+                detail="invalid tar file",
+            )
+        return TarFile(upload_file=file)
 
 def upload_file(file: AvaiableFile, BUCKET: Bucket) -> ResultE[UploadedFile]:
     return ResultE.do(
@@ -355,44 +383,69 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
                     .awaitable()
             )._inner_value
 
-    @future
-    async def put_file(self, BUCKET: MinioBucket, file: AvaiableFile, upload_file: UploadFile) -> ResultE[Any]:
-        logger.info(f"in put_file")
-        async with TempLocalFile(
-            file,
-            BUCKET,
+    def update_meta(self, BUCKET: MinioBucket, db: AsyncSession, file: UploadedFile) -> FutureResultE[UploadedFile]:
+        def new_obj(obj, size, etag):
+            obj.file_size = size
+            obj.file_hash = etag
+            return obj
+        return FutureResultE.do(
+            final
+            async for meta in FutureResultE.from_typecast(BUCKET.get_object_metadata(
             settings.MINIO["data_source_bucket"],
-            file.file_name,
-            mode='rb+',
-            update=True
-        ) as dir_res:
-            if not is_successful(dir_res):
-                return dir_res
-            logger.info(f"in put_file_ TempLocalFile")
-            dir = dir_res.unwrap()
-            logger.info(f"before writing {str(dir) + '/' + Path(str(upload_file.filename)).name}")
-            async with aiofiles.open(str(dir) + '/' + Path(str(upload_file.filename)).name, 'wb+') as f:
-                while True:
-                    chunk = await upload_file.read(8192)
-                    if chunk:
-                        await f.write(chunk)
-                    else:
-                        break
-            logger.info(f"finish writing {str(dir) + '/' + Path(str(upload_file.filename)).name}")
-            return Success(None)
+            file.file_path
+            ))
+            async for final in FutureResultE.from_typecast(
+            self.update(
+                db,
+                db_obj=file,
+                obj_in=new_obj(file, size=meta["size"], etag=meta["etag"])
+                )
+            )
+        )
+
+    @staticmethod
+    async def save_upload_file(file_path: str, upload_file: UploadFile):
+        async with aiofiles.open(file_path, 'wb+') as f:
+            while True:
+                chunk = await upload_file.read(8192)
+                if chunk:
+                    await f.write(chunk)
+                else:
+                    break
+
+    def put_file(self, BUCKET: MinioBucket, file: AvaiableFile, upload_file: UploadFile):
+        @future
+        async def _put_file(update) -> ResultE[Any]:
+            try:
+                async with open_archive_fs(
+                    file,
+                    BUCKET,
+                    settings.MINIO["data_source_bucket"],
+                    file.file_name,
+                    mode='rb+',
+                    update=update
+                ) as dir_res:
+                    if not is_successful(dir_res):
+                        return dir_res
+                    dir = dir_res.unwrap()
+                    await self.save_upload_file(str(dir) + '/' + Path(str(upload_file.filename)).name, upload_file)
+                    return Success(None)
+            except Exception as e:
+                return Failure(Exception(f"failed to put file {file.uploaded_file.file_path}:  {e}"))
+        return Reader(_put_file)
 
 file_service = FileService(UploadedFile)
 
 
 
 @asynccontextmanager
-async def TempLocalFile(
+async def open_archive_fs(
     file: AvaiableFile,
     minio_bucket: MinioBucket,
     bucket_name: str,
     object_name: str,
     mode: str = "rb+",
-    update: bool = False
+    update: Optional[Callable[[Any], Any]] = None
 ):
     """
     异步上下文管理器，用于下载、解压归档文件，处理后再重新打包上传到MinIO
@@ -419,18 +472,31 @@ async def TempLocalFile(
                 mode=mode
             ) as file_handle:
                 if not is_successful(file_handle):
-                    yield file_handle.alt(lambda err: Exception(f"Failed to download file: {err}"))
+                    logger.error(Exception(f"Failed to download file: {file_handle.failure()}"))
+                    unwrap_result(file_handle)
                     return
+                handle = file_handle.unwrap()
 
-                await file.pre_call(file_handle.unwrap(), tempdir)
+                unwrap_result((await file.pre_call(handle, tempdir))._inner_value)
+                handle.seek(0)
                 yield Success(tempdir)
 
-                if update:
-                    await file.after_call(file_handle.unwrap(), tempdir)
+
+            if update is not None:
+                with tempfile.NamedTemporaryFile("wb+", dir="/tmp") as f:
+                    unwrap_result(
+                        (
+                            await FutureResultE.do(
+                                obj
+                                async for res in FutureResultE.from_typecast(file.after_call(f,  tempdir))
+                                async for obj in FutureResultE.from_typecast(update(res))
+                            ).awaitable()
+                        )._inner_value
+                    )
 
     except Exception as e:
-        logger.error(f"Error in TempLocalFile context: {e}")
-        # raise e
-        yield Failure(e)
+        logger.error(f"Error in open_archive_fs context: {e}")
+        raise Exception(f"in context open_archive_fs failed for: {e}")
+        # yield Failure(e)
 
 

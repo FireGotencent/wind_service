@@ -1,7 +1,7 @@
 # app/schemas/file_upload.py
 from pydantic import BaseModel
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional
 
 class FileContentBase(BaseModel):
     file_path: str
@@ -24,6 +24,7 @@ class UploadedFolderCreate(UploadedFolderBase):
 class UploadedFolderResponse(BaseModel):
     id: str
     updated_at: datetime
+    created_at: datetime
     file_path: str
     file_size: int
     file_hash: str

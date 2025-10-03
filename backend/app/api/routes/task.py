@@ -5,11 +5,10 @@ import asyncio
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-from typing import List
 from app.utils import logger
 from fastapi import FastAPI, Path, Query, HTTPException, Body
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Optional
 from sse_starlette import EventSourceResponse
 import time
 
