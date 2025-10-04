@@ -5,13 +5,15 @@ import asyncio
 
 from contextlib import contextmanager, asynccontextmanager
 from .common_service import CommonService
+from .upload_service import TarFile
 from fastapi import Depends
 from anyio.to_thread             import run_sync
 from app.api.deps import get_db, MinioBucket, get_minio, AsyncSession
 from app.models.docker_models import DockerImage
 from app.schemas.docker_models import DockerImageCreate, DockerImageUpdate
-from app.core.type_alias import ResultE, Success, Failure, safe, asyncify, future, FutureResultE, unwrap_result, Optional, is_successful
+from app.core.type_alias import ResultE, Success, Failure, safe, future, FutureResultE, unwrap_result, Optional, is_successful, Any
 from app.core.config import settings
+from app.core.minio import TempMinioFile
 from app.utils import logger
 
 class ImageService(CommonService[DockerImage, DockerImage, DockerImage]):
@@ -114,5 +116,24 @@ class ImageService(CommonService[DockerImage, DockerImage, DockerImage]):
 
     async def copy(self, container, path: str, data):
         return await run_sync(container.put_archive, path, data)
+
+    @future
+    async def put_tar(self, db: AsyncSession, path: str, image: DockerImage, BUCKET: MinioBucket, file: TarFile) -> ResultE[Any]:
+        try:
+            async with TempMinioFile(
+                BUCKET,
+                settings.MINIO["data_source_bucket"],
+                file.file_path,
+                mode="rb+"
+            ) as file_handle:
+                if not is_successful(file_handle):
+                    logger.error(Exception(f"Failed to download file: {file_handle.failure()}"))
+                    return file_handle
+                handle = file_handle.unwrap()
+
+                async with self.open_image_as_container(db, image.image_id, flush=True) as container:
+                    return await self.copy(container, path, handle)
+        except Exception as e:
+            return Failure(Exception(f"failed to put file {file.file_path}:  {e}"))
 
 image_service = ImageService()

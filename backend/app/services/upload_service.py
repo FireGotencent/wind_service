@@ -7,8 +7,9 @@ import zipfile
 import tarfile
 import tempfile
 import aiofiles
+import anyio
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -339,6 +340,41 @@ class TarFile(AvaiableFile):
             )
         return TarFile(upload_file=file)
 
+    @staticmethod
+    def add_file_to_tar(file_handle: IO, tar_handle, arcname=None):
+        """
+        将文件添加到tar文件中
+
+        参数:
+        file_handle: 已打开的本地文件句柄
+        tar_handle: 已打开的tarfile句柄（需要以写入模式打开）
+        arcname: 文件在tar文件中的路径和名称，如果为None则使用原文件名
+        """
+        # 获取当前文件指针位置
+        current_position = file_handle.tell()
+
+        # 将文件指针重置到开头，确保读取完整文件内容
+        file_handle.seek(0)
+
+        try:
+            # 如果未指定tar内的文件名，使用原文件名
+            if arcname is None:
+                # 从文件句柄的name属性获取文件名，如果不存在则使用默认名
+                if hasattr(file_handle, 'name'):
+                    arcname = os.path.basename(file_handle.name)
+                else:
+                    arcname = 'file_content'
+
+            # 获取文件信息
+            file_info = tar_handle.gettarinfo(arcname=arcname, fileobj=file_handle)
+
+            # 将文件添加到tar中
+            tar_handle.addfile(file_info, file_handle)
+
+        finally:
+            # 恢复文件指针到原始位置
+            file_handle.seek(current_position)
+
 def upload_file(file: AvaiableFile, BUCKET: Bucket) -> ResultE[UploadedFile]:
     return ResultE.do(
         uploaded_file
@@ -431,8 +467,9 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
                     await self.save_upload_file(str(dir) + '/' + Path(str(upload_file.filename)).name, upload_file)
                     return Success(None)
             except Exception as e:
-                return Failure(Exception(f"failed to put file {file.uploaded_file.file_path}:  {e}"))
+                return Failure(Exception(f"failed to put file {file.file_path}:  {e}"))
         return Reader(_put_file)
+
 
 file_service = FileService(UploadedFile)
 
@@ -499,4 +536,32 @@ async def open_archive_fs(
         raise Exception(f"in context open_archive_fs failed for: {e}")
         # yield Failure(e)
 
+@asynccontextmanager
+async def async_tempfile(mode="wb+", as_handle=True):
+    with tempfile.NamedTemporaryFile("w+", delete=False) as temp:
+        temp_path = temp.name
+    if as_handle:
+        async with await anyio.open_file(temp_path, mode) as f:
+            yield f
+    else:
+        yield temp_path
 
+    Path(temp_path).unlink()
+
+@asynccontextmanager
+async def async_uploadfile_as_temp_handle(upload_file: UploadFile, chunk_size=8192):
+    async with async_tempfile("wb+") as f:
+        while True:
+            chunk = await upload_file.read(chunk_size)
+            if chunk:
+                await f.write(chunk)
+            else:
+                break
+        yield f
+
+@contextmanager
+def uploadfile_as_temp_handle(upload_file: UploadFile, chunk_size=8192):
+    with tempfile.NamedTemporaryFile("wb+", delete=False) as temp:
+        temp.write(upload_file.file.read())
+        temp.seek(0)
+        yield temp

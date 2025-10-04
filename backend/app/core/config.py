@@ -23,6 +23,7 @@ def parse_cors(v: Any) -> list[str] | str:
         return v
     raise ValueError(v)
 
+DEBUG = True
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -45,6 +46,8 @@ class Settings(BaseSettings):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def all_cors_origins(self) -> list[str]:
+        if DEBUG:
+            return ["*"]
         return [str(origin).rstrip("/") for origin in self.BACKEND_CORS_ORIGINS] + [
             self.FRONTEND_HOST
         ]

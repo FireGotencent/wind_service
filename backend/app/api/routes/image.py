@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import base64
 import json
+import tarfile
 
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status, Body
 from typing import Optional
@@ -8,8 +9,8 @@ from typing import Optional
 from app.utils import logger
 from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, AsyncSession, get_async_db, Session
 from app.core.config import settings
-from app.core.type_alias import ResultE, unwrap_result, result_into_response, future_result_into_response
-from app.services.upload_service import process_folder_upload, file_service, UploadedFile, AvaiableFile, file_service, TarFile
+from app.core.type_alias import ResultE, unwrap_result, result_into_response, future_result_into_response, FutureResultE
+from app.services.upload_service import process_folder_upload, file_service, UploadedFile, AvaiableFile, file_service, TarFile, uploadfile_as_temp_handle, async_tempfile, open_archive_fs
 from app.services.image_service import image_service
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
 from app.models.docker_models import DockerImage
@@ -84,8 +85,6 @@ async def list_image_fs(
             detail=str(e)
         )
 
-# def parse_tar():
-
 @router.post("/fs/put_tar", status_code=status.HTTP_200_OK)
 async def put_tar_image_fs(
     image_id: str,
@@ -125,3 +124,48 @@ async def put_tar_image_fs(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
         )
+
+@router.post("/fs/put", status_code=status.HTTP_200_OK)
+async def put_to_image_fs(
+    image_id: str,
+    path: str,
+    file: UploadFile,
+    db: AsyncSession = Depends(get_async_db),
+    flush: bool = True,
+):
+    try:
+        async with async_tempfile(as_handle=False) as tar_file_path:
+            with tarfile.open(tar_file_path, 'w') as tar:
+                with uploadfile_as_temp_handle(file) as f:
+                    TarFile.add_file_to_tar(f, tar, file.filename)
+
+            async with image_service.open_image_as_container(
+                db,
+                image_id,
+                flush=flush
+            ) as container:
+                return await image_service.copy(container, path, open(tar_file_path, "rb+"))
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+@router.post("/fs/load", status_code=status.HTTP_200_OK)
+async def load_to_image_fs(
+    path: str,
+    image_id: str = Body(...),
+    file_id: str = Body(...),
+    file: UploadedFile = Depends(EnsureExist(UploadedFile, column="id", alias="file_id")),
+    image: DockerImage = Depends(EnsureExist(UploadedFile, column="id", alias="image_id")),
+    db: AsyncSession = Depends(get_async_db),
+    BUCKET: MinioBucket = Depends(get_minio),
+):
+    return await future_result_into_response(
+        FutureResultE.do(
+            a
+            async for tar in FutureResultE.from_result(TarFile.construct_from_db(file))
+            async for a   in FutureResultE.from_typecast(image_service.put_tar(db, path, image, BUCKET, tar))
+        )
+    )
