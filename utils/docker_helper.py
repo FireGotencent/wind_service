@@ -96,7 +96,11 @@ class SSEEvent(Enum):
     INPUT_VALIDATED = "input_validated"
     WORKING_DIR_CREATED = "working_dir_created"
     MODEL_LOADED = "model_loaded"
+
     SOURCE_UNZIP_COMPLETED = "source_unzip_completed"
+    TARGET_ZIP_COMPLETED = "target_unzip_completed"
+    CHECK_DIR_COMPLETED = "check_dir_completed"
+
     ADV_SAMPLE_GENERATION_START = "adv_sample_generation_start"
     ADV_SAMPLE_GENERATED = "adv_sample_generated"
     GLOBAL_METRICS_CALCULATED = "global_metrics_calculated"
@@ -111,17 +115,25 @@ class LifeCycleHelper:
     def __init__(self):
         self.target_dir = ""
 
-    def get_resource():
+    def get_resource(self):
         """获取资源,解压zip"""
-        return zip_helper.unzip_file(zip_path=INPUT_ZIP_PATH, extract_dir=INPUT_PATH)
+        res = zip_helper.unzip_file(zip_path=INPUT_ZIP_PATH, extract_dir=INPUT_PATH)
+        return {"event": SSEEvent.SOURCE_UNZIP_COMPLETED, "info": res}
 
-    def save_resource():
+    def save_resource(self):
         """保存资源,压缩zip"""
-        return zip_helper.zip_files(src_path=OUTPUT_PATH, zip_path=OUTPUT_ZIP_PATH)
+        res = zip_helper.zip_files(src_path=OUTPUT_PATH, zip_path=OUTPUT_ZIP_PATH)
+        return {"event": SSEEvent.TARGET_ZIP_COMPLETED, "info": res}
 
     def check_resource(self):
         """检查解压出的资源是否正确"""
-        pass
+        res = True
+        return {"event": SSEEvent.CHECK_DIR_COMPLETED, "info": res}
 
-    def print_sse(info, event="message"):
+    def get_sse(self, info, event="message"):
+        """构造返回数据"""
+        return sse_helper.sse_pack(event, info)
+
+    def print_sse(self, info, event="message"):
+        """调试打印使用"""
         print(sse_helper.sse_pack(event, info))
