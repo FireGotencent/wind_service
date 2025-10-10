@@ -1,12 +1,11 @@
-
-
+from wind_service.utils.docker_helper import ROOT_PATH
 import random
 
 
 class SkyTextbugger:
     def __init__(
         self,
-        dict_path=f"{CURR_PATH}/security/attack_method/similar_dict/similar_chars.txt",
+        dict_path=f"{ROOT_PATH}/security/attack_method/similar_dict/similar_chars.txt",
     ):
         self.sim_dict = self.load_similar_chars_dict(dict_path)
         # print(self.sim_dict)
@@ -62,7 +61,7 @@ class SkyTextbugger:
 
 if __name__ == "__main__":
     attacker = SkyTextbugger(
-        f"{CURR_PATH}/security/attack_method/similar_dict/similar_chars.txt"
+        f"{ROOT_PATH}/security/attack_method/similar_dict/similar_chars.txt"
     )
 
     text = "原神启动！"

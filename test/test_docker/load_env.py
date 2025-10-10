@@ -1,12 +1,10 @@
 import os
 from dotenv import load_dotenv, find_dotenv
+from wind_service.utils.docker_helper import load_env_vars
 
-# 尝试在项目根目录自动找到 .env 并加载到 os.environ
-load_dotenv(find_dotenv())  # 或者 load_dotenv(".env")
 
-MODEL_URL = os.getenv("MODEL_URL")
-MODEL_API_KEY = os.getenv("MODEL_API_KEY")
-TASK_FIELD = os.getenv("TASK_FIELD", "default")
+res = load_env_vars(
+    keys=["MODEL_URL", "MODEL_API_KEY", "TASK_FIELD", "ANOTHER_VAR"],
+)
 
-print("MODEL_URL =", MODEL_URL)
-print("TASK_FIELD =", TASK_FIELD)
+print(res)

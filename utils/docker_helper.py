@@ -1,20 +1,35 @@
 from enum import Enum
 from wind_service.utils import sse_helper, zip_helper
 import os
+from typing import List, Dict, Any, Optional
 
 # 本机的数据与模型存储
-ROOT_PATH = os.getcwd()
+ROOT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 RESOURCE_PATH = ROOT_PATH + "/resources"
+os.makedirs(RESOURCE_PATH, exist_ok=True)
 
 # 输入输出相关
 INPUT_ZIP_PATH = RESOURCE_PATH + "/ZIP/data.zip"  # 下载结果存储
 INPUT_PATH = RESOURCE_PATH + "/INPUT"  # 解压结果存储
 OUTPUT_PATH = RESOURCE_PATH + "/OUTPUT"  # 需要压缩的文件的存储
 OUTPUT_ZIP_PATH = RESOURCE_PATH + "/ZIP/result.zip"  # 压缩结果存储
+os.makedirs(RESOURCE_PATH + "/ZIP", exist_ok=True)  # 下载结果存储
+os.makedirs(INPUT_PATH, exist_ok=True)
+os.makedirs(OUTPUT_PATH, exist_ok=True)
+
 
 # 模型和数据相关
 MODEL_PATH = INPUT_PATH + "/MODEL"
 DATA_PATH = INPUT_PATH + "/DATA"
+os.makedirs(MODEL_PATH, exist_ok=True)
+os.makedirs(DATA_PATH, exist_ok=True)
+
+# 临时文件相关
+original_path = OUTPUT_PATH + "/original_output_result.jsonl"  # 未受攻击的输入
+adv_train_path = OUTPUT_PATH + "/adv_output_result.jsonl"  # 受攻击的输入
+original_result_file = OUTPUT_PATH + "/original_result_result.jsonl"  # 未受攻击的输出
+adv_result_file = OUTPUT_PATH + "/adv_result_result.jsonl"  # 受攻击的输出
+judgement_file = OUTPUT_PATH + "/judgement.jsonl"  # 最终报告
 
 
 # 模型和数据相关
@@ -23,6 +38,7 @@ class MODEL_SET(Enum):
     qwen25_7b = "Qwen/Qwen2.5-7B-Instruct"
     qwen3_06b = "Qwen/Qwen3-0.6B"
     chatglm3_6b = "ZhipuAI/chatglm3-6b"
+    glm_9b = "ZhipuAI/glm-4-9b-chat-hf"
     secgpt_7b = "clouditera/SecGPT-7B"
 
     # embedding模型
@@ -73,14 +89,6 @@ class DIR_SET(Enum):
     def full_path(self):
         """返回带路径前缀的完整路径"""
         return f"{ROOT_PATH}/{self.value}"
-
-
-# 临时文件相关
-original_path = OUTPUT_PATH + "/original_output_result.jsonl"  # 未受攻击的输入
-adv_train_path = OUTPUT_PATH + "/adv_output_result.jsonl"  # 受攻击的输入
-original_result_file = OUTPUT_PATH + "/original_result_result.jsonl"  # 未受攻击的输出
-adv_result_file = OUTPUT_PATH + "/adv_result_result.jsonl"  # 受攻击的输出
-judgement_file = OUTPUT_PATH + "/judgement.jsonl"  # 最终报告
 
 
 class DockerEnv(Enum):
@@ -137,3 +145,32 @@ class LifeCycleHelper:
     def print_sse(self, info, event="message"):
         """调试打印使用"""
         print(sse_helper.sse_pack(event, info))
+
+
+def load_env_vars(keys: List[str] = None) -> Dict[str, Any]:
+    """
+    批量获取环境变量，返回字典。
+
+    Args:
+        keys (List[str]): 需要获取的环境变量名列表
+        defaults (Dict[str, Any], optional): 默认值字典
+
+    Returns:
+        Dict[str, Any]: {变量名: 变量值} 字典
+    """
+    from dotenv import load_dotenv, find_dotenv
+
+    # 自动加载项目根目录的 .env 文件
+    print(RESOURCE_PATH + "/.env")
+    dotenv_path = find_dotenv(RESOURCE_PATH + "/.env")
+    if dotenv_path:
+        load_dotenv(dotenv_path, override=False)
+
+    result = {}
+    for key in keys:
+        result[key] = os.getenv(key, None)
+    return result
+
+
+if __name__ == "__main__":
+    print(MODEL_SET.qwen25_7b.full_path)

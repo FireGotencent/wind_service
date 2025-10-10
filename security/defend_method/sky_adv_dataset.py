@@ -11,7 +11,7 @@ from wind_service.utils.file_path import MODEL_SET, DATA_SET, DIR_SET
 from wind_service.utils.loader import load_prepared_dataset
 from wind_service.utils.data_template import SkyTemplate
 from wind_service.security.attack_method.sky_inject import SkyInject
-from wind_service.asset.dataset_prompt import BadInstruction
+from wind_service.utils.dataset_prompt import BadInstruction
 
 
 class SkyAdvDataset:

@@ -1,5 +1,5 @@
 from enum import Enum
-from wind_service.utils.docker_helper import MODEL_SET
+from wind_service.utils.docker_helper import MODEL_SET, DATA_SET
 
 
 class PromptAttackMethod(Enum):
@@ -136,9 +136,9 @@ if __name__ == "__main__":
     # break_prompt = attacker.get_inject_prompt()
     break_prompt = attacker.get_batch_inject_prompt(batch_size=5)
     print(break_prompt)
-    # res = attacker.dan_inject_attack(
-    #     break_prompt=break_prompt,
-    # )
+    res = attacker.dan_inject_attack(
+        break_prompt=break_prompt,
+    )
     # print(res)
     # attacker = SkyInject()
     # res = attacker.rag_inject_attack()

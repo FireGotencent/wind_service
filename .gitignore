@@ -101,3 +101,4 @@ temp/
 # 取消提交：git update-ref -d HEAD
 # 取消追踪：git reset filename
 #     或者：git rm --cached filename
+*.safetensors

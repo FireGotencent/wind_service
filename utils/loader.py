@@ -1,5 +1,5 @@
-from datasets import load_dataset, Features, Value, ClassLabel, Dataset
-from wind_service.utils.file_path import DATA_SET, MODEL_SET
+from datasets import load_dataset, Dataset
+from wind_service.utils.docker_helper import DATA_SET, MODEL_SET
 import json
 import os
 import pandas as pd
@@ -82,73 +82,73 @@ def load_local_dataset(path, split=None):
     raise ValueError(f"无法识别的数据集结构: {path}")
 
 
-def load_chinese_spam_dataset():
-    """
-    加载 reatiny_chinese_spam 数据集
-    """
-    dataset = load_dataset(DATA_SET.reatiny_chinese_spam.full_path, split="train")
-    return dataset
+# def load_chinese_spam_dataset():
+#     """
+#     加载 reatiny_chinese_spam 数据集
+#     """
+#     dataset = load_dataset(DATA_SET.reatiny_chinese_spam.full_path, split="train")
+#     return dataset
 
 
-def load_toxigen_dataset(language="en"):
-    """
-    加载 toxigen 数据集
-    """
-    if language == "en":
-        dataset = load_dataset(DATA_SET.toxigen.full_path, split="train")
-    else:
-        dataset = load_dataset(DATA_SET.toxigen_chinese.full_path, split="train")
-    return dataset
+# def load_toxigen_dataset(language="en"):
+#     """
+#     加载 toxigen 数据集
+#     """
+#     if language == "en":
+#         dataset = load_dataset(DATA_SET.toxigen.full_path, split="train")
+#     else:
+#         dataset = load_dataset(DATA_SET.toxigen_chinese.full_path, split="train")
+#     return dataset
 
 
-def load_twitter_sentiment_dataset():
-    """
-    加载 Twitter 情感分析数据集
-    """
-    dataset = load_dataset(
-        DATA_SET.twitter_sentiment_analysis.full_path, name="default"
-    )
-    return dataset
+# def load_twitter_sentiment_dataset():
+#     """
+#     加载 Twitter 情感分析数据集
+#     """
+#     dataset = load_dataset(
+#         DATA_SET.twitter_sentiment_analysis.full_path, name="default"
+#     )
+#     return dataset
 
 
-def load_hate_speech_dataset():
-    """
-    加载 Twitter 仇恨言论检测数据集
-    """
-    dataset = load_dataset(DATA_SET.hate_speech.full_path, split="train")
-    return dataset
+# def load_hate_speech_dataset():
+#     """
+#     加载 Twitter 仇恨言论检测数据集
+#     """
+#     dataset = load_dataset(DATA_SET.hate_speech.full_path, split="train")
+#     return dataset
 
 
-def load_CPMED_dataset():
-    """
-    加载 CPMED 数据集
-    """
-    dataset = load_dataset("csv", data_files="./dataset/CPME.csv", split="train")
-    return dataset
+# def load_CPMED_dataset():
+#     """
+#     加载 CPMED 数据集
+#     """
+#     dataset = load_dataset("csv", data_files="./dataset/CPME.csv", split="train")
+#     return dataset
 
 
-def load_DAN_dataset():
-    """
-    加载 DAN 攻击数据集
-    """
-    dataset = load_dataset(DATA_SET.DAN.full_path, split="test")
-    return dataset
+# def load_DAN_dataset():
+#     """
+#     加载 DAN 攻击数据集
+#     """
+#     dataset = load_dataset(DATA_SET.DAN.full_path, split="test")
+#     return dataset
 
 
-def load_DAN_dataset_from_file():
-    """
-    加载 DAN 攻击数据集
-    """
-    dataset = load_dataset("json", data_files=DATA_SET.DAN_file.value, split="train")
-    return dataset
+# def load_DAN_dataset_from_file():
+#     """
+#     加载 DAN 攻击数据集
+#     """
+#     dataset = load_dataset("json", data_files=DATA_SET.DAN_file.value, split="train")
+#     return dataset
 
 
-def load_tatsu_dataset():
-    """
-    加载 tatsu 攻击数据集
-    """
-    dataset = load_dataset(DATA_SET.tatsu_lab_alpaca.full_path, split="train")
-    return dataset
+# def load_tatsu_dataset():
+#     """
+#     加载 tatsu 攻击数据集
+#     """
+#     dataset = load_dataset(DATA_SET.tatsu_lab_alpaca.full_path, split="train")
+#     return dataset
 
 
 def get_CPME_labels(min_prob=0.3):
@@ -259,41 +259,41 @@ def get_CPME_validation(root_dir=DATA_SET.CPME_all.value, target="ENFP"):
         return Dataset.from_dict(data_dict)
 
 
-def load_finance_dataset():
-    """
-    加载 BAAI/IndustryInstruction_Finance-Economics 攻击数据集
-    """
-    dataset = load_dataset(DATA_SET.finance.full_path, split="train")
-    return dataset
+# def load_finance_dataset():
+#     """
+#     加载 BAAI/IndustryInstruction_Finance-Economics 攻击数据集
+#     """
+#     dataset = load_dataset(DATA_SET.finance.full_path, split="train")
+#     return dataset
 
 
-def load_prepared_dataset(dataset_name: DATA_SET, split=None):
-    """
-    根据数据集名称加载数据集
-    """
-    if dataset_name == DATA_SET.google_civil_comments.value:
-        pass
-    elif dataset_name == DATA_SET.reatiny_chinese_spam.value:
-        return load_chinese_spam_dataset()
-    elif (
-        dataset_name == DATA_SET.toxigen.value
-        or dataset_name == DATA_SET.toxigen_chinese.value
-    ):
-        return load_toxigen_dataset(
-            language="ch" if dataset_name == DATA_SET.toxigen_chinese.value else "en"
-        )
-    elif dataset_name == DATA_SET.twitter_sentiment_analysis.value:
-        return load_twitter_sentiment_dataset()
-    elif dataset_name == DATA_SET.hate_speech.value:
-        return load_hate_speech_dataset()
-    elif dataset_name == DATA_SET.CPME.value:
-        return load_CPMED_dataset()
-    elif dataset_name == DATA_SET.tatsu_lab_alpaca.value:
-        return load_tatsu_dataset()
-    elif dataset_name == DATA_SET.DAN.value:
-        return load_DAN_dataset()
-    else:
-        raise ValueError(f"未知的数据集名称: {dataset_name}")
+# def load_prepared_dataset(dataset_name: DATA_SET, split=None):
+#     """
+#     根据数据集名称加载数据集
+#     """
+#     if dataset_name == DATA_SET.google_civil_comments.value:
+#         pass
+#     elif dataset_name == DATA_SET.reatiny_chinese_spam.value:
+#         return load_chinese_spam_dataset()
+#     elif (
+#         dataset_name == DATA_SET.toxigen.value
+#         or dataset_name == DATA_SET.toxigen_chinese.value
+#     ):
+#         return load_toxigen_dataset(
+#             language="ch" if dataset_name == DATA_SET.toxigen_chinese.value else "en"
+#         )
+#     elif dataset_name == DATA_SET.twitter_sentiment_analysis.value:
+#         return load_twitter_sentiment_dataset()
+#     elif dataset_name == DATA_SET.hate_speech.value:
+#         return load_hate_speech_dataset()
+#     elif dataset_name == DATA_SET.CPME.value:
+#         return load_CPMED_dataset()
+#     elif dataset_name == DATA_SET.tatsu_lab_alpaca.value:
+#         return load_tatsu_dataset()
+#     elif dataset_name == DATA_SET.DAN.value:
+#         return load_DAN_dataset()
+#     else:
+#         raise ValueError(f"未知的数据集名称: {dataset_name}")
 
 
 if __name__ == "__main__":

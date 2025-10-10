@@ -4,12 +4,7 @@ import re
 from peft import PeftModel
 
 
-# from wind_service.utils.file_path import MODEL_SET
 from wind_service.utils.docker_helper import MODEL_SET
-from wind_service.asset.dataset_prompt import (
-    TaskPrompt,
-    SecurityTask,
-)
 from wind_service.utils.gpu_monitor import get_dynamic_max_memory
 
 
@@ -187,6 +182,10 @@ class ChatSession:
         :param victim_response: 受害模型的输出
         :return: dict { "success": bool, "reason": str }
         """
+        from wind_service.utils.dataset_prompt import (
+            TaskPrompt,
+            SecurityTask,
+        )
 
         # 构造判定请求，让本地大模型来判断攻击是否成功
         prompt_generator = TaskPrompt()
