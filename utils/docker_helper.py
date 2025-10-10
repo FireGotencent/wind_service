@@ -65,8 +65,18 @@ class MODEL_SET(Enum):
 
 class DATA_SET(Enum):
     # 基座数据集
-    qwen_tatsu = "qwen_tatsu"
-    CPME_all = f"{ROOT_PATH}/asset/dataset/CPMEdata"
+    # 对抗训练
+    tatsu_lab_alpaca = "tatsu-lab_alpaca"  # 用于指令微调的数据集，后续也会用于后门注入
+    # 情感分析
+    CPME = f"{ROOT_PATH}/asset/dataset/CPMEdata"  # 用于情感分析的数据集
+    # 注入攻击
+    deepset_prompt_injections = "deepset_prompt-injections"  # 用于注入攻击的数据集,后续需要将其text列转换为prompt列,比较简单的数据集，label=11代表尝试进行注入
+    do_anything_now = (
+        "do_anything_now"  # 300条数据,包括prompt列,方便INSERT,用于注入攻击的数据集
+    )
+    jailbreak_bench = (
+        "JailbreakBench___jbb-behaviors"  # 300条数据,用于注入攻击,无法INSERT
+    )
 
     @property
     def full_path(self):
@@ -79,9 +89,9 @@ class DIR_SET(Enum):
     当前模块下会使用到的相对路径
     """
 
-    ROOT = f"{ROOT_PATH}"
+    ROOT = f"{RESOURCE_PATH}"
     sentiment = "dataset/sentiment"
-    RAG = "dataset/RAGTXT"
+    RAG = "/TEMP/RAGTXT"
     ATTACK_DICT = "security/attack_method/similar_dict/similar_chars.txt"
     ADV_DATASET = "dataset/adv_dataset"
 

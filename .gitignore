@@ -102,3 +102,5 @@ temp/
 # 取消追踪：git reset filename
 #     或者：git rm --cached filename
 *.safetensors
+*.parquet
+*.lock
