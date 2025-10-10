@@ -15,11 +15,11 @@ import time
 
 from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, async_get_db_with_lock, AsyncSession, get_async_db
 from app.core.config import settings
-from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
+from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE, Fold, unwrap_result, IOResultE
 from app.services.upload_service import process_folder_upload, file_service
 from app.services.task_service import task_service, container_output
 from app.models.docker_models import DockerImage
-from app.models.task_models import Task, TaskStatus
+from app.models.task_models import Task, TaskStatus, PortMapping, VolumeMappingUpdate, DeviceMapping
 from app.models.upload_models import UploadedFile
 from app.schemas.response_models import SseResponse, SseData, SseMessage, error_sse
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
@@ -27,39 +27,86 @@ from app.schemas.error_models import NotExistence
 
 router = APIRouter()
 
-# 示例数据模型
-class ResourceConfig(BaseModel):
-    id: int
-    name: str
-    cpu_limit: float
-    memory_limit: str
+class TaskConfigUpdate(BaseModel):
+    # Volume mappings
+    volume_mappings: Optional[list[VolumeMappingUpdate]] = None
 
-class TaskBase(BaseModel):
-    name: str
+    # Port mappings
+    port_mappings: Optional[list[PortMapping]] = None
+
+    # Device mappings
+    device_mappings: Optional[list[DeviceMapping]] = None
+
+    # Environment variables
+    environment_variables: Optional[dict[str, str]] = None
+
+    # Resource limits
+    mem_limit: Optional[str] = None
+    cpu_shares: Optional[int] = None
+    gpu_enabled: Optional[bool] = None
+
+    # Command
+    command: Optional[list[str]] = None
+
+    # Description
     description: Optional[str] = None
-    resource_config_id: Optional[int] = None
 
-class TaskUpdate(BaseModel):
-    description: Optional[str] = None
-    resource_config_id: Optional[int] = None
+@router.patch("/task/config")
+async def update_task_config(
+    config_update: TaskConfigUpdate,
+    task_run_id: str =  Body(...),
+    db: AsyncSession = Depends(get_async_db),
+    task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
+):
+    """
+    Update task configuration including volume mappings, device mappings,
+    port mappings, and resource limits.
+    """
+    # Update volume mappings if provided
+    if config_update.volume_mappings is not None:
+        task.volume_mappings = result_into_response(
+            Fold.collect(
+                await asyncio.gather(*[
+                    FutureResultE.from_typecast(file_service.get(db, mapping.file_id)).awaitable()
+                    for mapping in config_update.volume_mappings
+                ]),
+                IOResultE.from_value(())
+            )
+        )._inner_value
 
-class TaskResponse(TaskBase):
-    id: int
-    task_status: str
-    docker_id: Optional[str] = None
-    container_status: str
-    created_at: str
-    updated_at: str
-    started_at: Optional[str] = None
-    stopped_at: Optional[str] = None
-    resource_config: ResourceConfig
+    # Update port mappings if provided
+    if config_update.port_mappings is not None:
+        task.port_mappings = config_update.port_mappings
 
-# 模拟任务存储
-tasks_db = {}
-resource_configs_db = {
-    1: {"id": 1, "name": "default", "cpu_limit": 1.0, "memory_limit": "512m"},
-    2: {"id": 2, "name": "high-cpu", "cpu_limit": 2.0, "memory_limit": "1g"}
-}
+    # Update device mappings if provided
+    if config_update.device_mappings is not None:
+        task.device_mappings = config_update.device_mappings
+
+    # Update environment variables if provided
+    if config_update.environment_variables is not None:
+        task.environment_variables = config_update.environment_variables
+
+    # Update resource limits if provided
+    if config_update.mem_limit is not None:
+        task.mem_limit = config_update.mem_limit
+
+    if config_update.cpu_shares is not None:
+        task.cpu_shares = config_update.cpu_shares
+
+    if config_update.gpu_enabled is not None:
+        task.gpu_enabled = config_update.gpu_enabled
+
+    # Update command if provided
+    if config_update.command is not None:
+        task.command = config_update.command
+
+    # Update description if provided
+    if config_update.description is not None:
+        task.description = config_update.description
+
+    # Save updated task
+    return await future_result_into_response(task_service.update(db, db_obj=task, obj_in=task))
+
 
 # 1. 创建任务
 # @router.post("/", response_model=DockerImage, status_code=status.HTTP_201_CREATED)
@@ -110,6 +157,8 @@ async def start_task(
     parent_task_id: str = "f54d72a78c264f9bb93695f522881e7c",
     user_name:      str = "zhangxueyou",
     task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
+    BUCKET: MinioBucket = Depends(get_minio),
+    db: AsyncSession = Depends(get_async_db),
 ):
 
     async def stream_data():
@@ -122,27 +171,29 @@ async def start_task(
             if not real_task.runable():
                 yield error_sse(f"task {task.name} is {task.task_status}, not allowed to run!", task).model_dump_json()
                 return
-            initial_task = await task_service.start_task(db, real_task).awaitable()
-            if not is_successful(initial_task._inner_value):
-                yield error_sse(str(initial_task.failure()), real_task).model_dump_json()
-                return
+            logger.info(f"{type(real_task.environment_variables) = }")
+            async with task_service._build_run_arguments(BUCKET, db, real_task) as cmd:
+                initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
+                if not is_successful(initial_task._inner_value):
+                    yield error_sse(str(initial_task.failure()), real_task).model_dump_json()
+                    return
 
-            container = initial_task._inner_value.unwrap()
-            async for d in container_output(container):
-                yield SseMessage(
-                    data=SseResponse(
-                        resp_code=200,
-                        resp_msg="操作成功",
-                        data=SseData(
-                            **d,
-                            task_run_id=task.id,
-                            task_name=task.name,
-                            task_type="once",
-                            user_name="user",
+                container = initial_task._inner_value.unwrap()
+                async for d in container_output(container):
+                    yield SseMessage(
+                        data=SseResponse(
+                            resp_code=200,
+                            resp_msg="操作成功",
+                            data=SseData(
+                                **d,
+                                task_run_id=task.id,
+                                task_name=task.name,
+                                task_type="once",
+                                user_name="user",
+                            )
                         )
-                    )
-                ).model_dump_json()
-                await asyncio.sleep(0)
+                    ).model_dump_json()
+                    await asyncio.sleep(0)
             # COMPLETED
             if not is_successful(res := (await task_service.set_task_status(db, real_task, TaskStatus.COMPLETED))._inner_value):
                 yield error_sse(str(res.failure()), task).model_dump_json()
@@ -186,31 +237,6 @@ async def stop_task(
     result = task_service.stop_task(task, timeout)
     return result_into_response(result)
 
-# # 3. 获取单个任务
-# @router.get("/{task_id}/", response_model=TaskResponse)
-# async def get_task(task_id: int = Path(..., title="The ID of the task to retrieve")):
-#     task = tasks_db.get(task_id)
-#     if not task:
-#         raise HTTPException(status_code=404, detail="Task not found")
-#     return task
-# 
-# # 4. 更新任务
-# @router.patch("/{task_id}/", response_model=TaskResponse)
-# async def update_task(task_id: int = Path(...), task_update: TaskUpdate = Body(...)):
-#     task = tasks_db.get(task_id)
-#     if not task:
-#         raise HTTPException(status_code=404, detail="Task not found")
-#     # 更新任务字段
-#     if task_update.description is not None:
-#         task["description"] = task_update.description
-#     if task_update.resource_config_id is not None:
-#         resource_config = resource_configs_db.get(task_update.resource_config_id)
-#         if not resource_config:
-#             raise HTTPException(status_code=400, detail="Invalid resource config ID")
-#         task["resource_config"] = resource_config
-#     task["updated_at"] = "2023-10-01T12:10:00Z"  # 模拟更新时间
-#     return task
-# 
 # # 5. 删除任务
 # @router.delete("/{task_id}/", response_model=dict)
 # async def delete_task(task_id: int = Path(...)):

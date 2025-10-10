@@ -8,6 +8,8 @@ from returns.future import asyncify, future, Future
 from returns.pipeline import is_successful as _is_successful
 from returns.pointfree import bind
 from returns.context import ReaderFutureResultE, Reader
+from returns.iterables import Fold
+from returns.io import IOResultE
 from typing import Optional, Any, IO
 
 

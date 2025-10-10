@@ -331,13 +331,16 @@ class TarFile(AvaiableFile):
     @staticmethod
     def from_upload_file(file: UploadFile):
         if ( (not file.filename)
-            or (not file.filename.endswith(".tar"))
-            or (not file.filename.endswith(".tar.gz"))
+            or not (
+                file.filename.endswith(".tar")
+                or file.filename.endswith(".tar.gz")
+            )
             or (not tarfile.is_tarfile(file.file))):
             raise HTTPException(
                 status_code=status.HTTP_406_NOT_ACCEPTABLE,
-                detail="invalid tar file",
+                detail=f"invalid tar file {file.filename}"
             )
+        file.file.seek(0, 0)
         return TarFile(upload_file=file)
 
     @staticmethod

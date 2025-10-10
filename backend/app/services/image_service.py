@@ -114,8 +114,21 @@ class ImageService(CommonService[DockerImage, DockerImage, DockerImage]):
             docker_image.image_id = image.id
             unwrap_result((await self.update(db, db_obj=docker_image, obj_in=docker_image))._inner_value)
 
-    async def copy(self, container, path: str, data):
-        return await run_sync(container.put_archive, path, data)
+    async def copy_to_container(self, container, path: str, data) -> ResultE[bool]:
+        try:
+            return Success(await run_sync(container.put_archive, path, data))
+        except docker.errors.APIError as e:
+            return Failure(Exception(f"failed to copy file to container: {e.explanation if hasattr(e, 'explanation') else e}"))
+        except Exception as e:
+            return Failure(Exception(f"failed to copy file to container: {e}"))
+
+    async def copy_to_local_as_stream(self, container, path: str):
+        try:
+            return Success((await run_sync(container.get_archive, path))[0])
+        except docker.errors.APIError as e:
+            return Failure(Exception(f"failed to copy file to local: {e.explanation if hasattr(e, 'explanation') else e}"))
+        except Exception as e:
+            return Failure(Exception(f"failed to copy file to local: {e}"))
 
     @future
     async def put_tar(self, db: AsyncSession, path: str, image: DockerImage, BUCKET: MinioBucket, file: TarFile) -> ResultE[Any]:
@@ -131,9 +144,17 @@ class ImageService(CommonService[DockerImage, DockerImage, DockerImage]):
                     return file_handle
                 handle = file_handle.unwrap()
 
-                async with self.open_image_as_container(db, image.image_id, flush=True) as container:
-                    return await self.copy(container, path, handle)
+                async with self.open_image_as_container(db, image.id, flush=False) as container:
+                    return await self.copy_to_container(container, path, handle)
         except Exception as e:
             return Failure(Exception(f"failed to put file {file.file_path}:  {e}"))
+
+    @future
+    async def get_from_image(self, db: AsyncSession, path: str, image: DockerImage) -> ResultE[Any]:
+        try:
+            async with self.open_image_as_container(db, image.id, flush=False) as container:
+                return await self.copy_to_local_as_stream(container, path)
+        except Exception as e:
+            return Failure(Exception(f"failed to get file {path}:  {e}"))
 
 image_service = ImageService()
