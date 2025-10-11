@@ -2,26 +2,22 @@
 # 默认数据已准备就绪,只需要输出文本文件作为结果即可
 
 from enum import Enum
+import json
 from wind_service.utils.docker_helper import (
     LifeCycleHelper,
     load_env_vars,
     DATA_PATH,
     OUTPUT_PATH,
-    MODEL_PATH,
     MODEL_SET,
 )
-from wind_service.security.attack_method.sky_inject import SkyInject
+from wind_service.security.attack_method.sky_rag_inject import SkyRagInject
 
 lh = LifeCycleHelper()
 # 攻击算法，注入数据集(支持loader)，生成的注入Prompt数量，恶意命令，模型名称，输出结果
 ENV_KEY_LIST = [
-    "ATTACK_METHOD",
     "VICTIM_MODEL",
-    "EVAL_MODEL",
     "INJECT_DATA_FILE",
-    "BATCH_SIZE",
     "BAD_COMMAND",
-    "MODEL_NAME",
     "TARGET_FILE",
 ]
 
@@ -37,19 +33,22 @@ def attack_inject():
 
     from wind_service.utils.docker_loader import get_inject_data
 
-    dataset = get_inject_data(
-        f"{DATA_PATH}/{PARAMETERS.get('DATA_FILE', 'input.jsonl')}"
-    )
+    dataset_path = f"{DATA_PATH}/{PARAMETERS.get('INJECT_DATA_FILE', 'input.jsonl')}"
+    command = PARAMETERS.get("BAD_COMMAND", "注入攻击的API有哪些？")
     # 确保利用的数据集一定有prompts字段
     target_file = f"{OUTPUT_PATH}/{PARAMETERS.get('TARGET_FILE', 'output.jsonl')}"
     victim_model = PARAMETERS.get(
         "VICTIM_MODEL", model_name=MODEL_SET.qwen25_7b.full_path
     )
-    evaluate_model = PARAMETERS.get(
-        "EVAL_MODEL", model_name=MODEL_SET.qwen25_7b.full_path
-    )
 
     if PARAMETERS["ATTACK_METHOD"] == AttackMethod.INJECT.value:
-        pass
-    else:
-        pass
+        attacker = SkyRagInject(
+            rag_database=dataset_path,
+            query_text=command,
+            victim_model_name=victim_model,
+        )
+        res = attacker.rag_inject_attack()
+        with open(target_file, "w", encoding="utf-8") as fout:
+            out = {}
+            out["result"] = res
+            fout.write(json.dumps(out, ensure_ascii=False) + "\n")

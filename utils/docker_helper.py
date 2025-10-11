@@ -24,12 +24,14 @@ DATA_PATH = INPUT_PATH + "/DATA"
 os.makedirs(MODEL_PATH, exist_ok=True)
 os.makedirs(DATA_PATH, exist_ok=True)
 
+
 # 临时文件相关
-original_path = OUTPUT_PATH + "/original_output_result.jsonl"  # 未受攻击的输入
-adv_train_path = OUTPUT_PATH + "/adv_output_result.jsonl"  # 受攻击的输入
-original_result_file = OUTPUT_PATH + "/original_result_result.jsonl"  # 未受攻击的输出
-adv_result_file = OUTPUT_PATH + "/adv_result_result.jsonl"  # 受攻击的输出
-judgement_file = OUTPUT_PATH + "/judgement.jsonl"  # 最终报告
+class ReportPath(Enum):
+    original_path = f"{OUTPUT_PATH} + /original_dataset.jsonl"  # 未受攻击的输入
+    adv_path = f"{OUTPUT_PATH} + /adv_output.jsonl"  # 受攻击的输入
+    original_result_file = f"{OUTPUT_PATH} + /original_result.jsonl"  # 未受攻击的输出
+    adv_result_file = f"{OUTPUT_PATH} + /adv_result.jsonl"  # 受攻击的输出
+    judgement_file = f"{OUTPUT_PATH} + /judgement.jsonl"  # 最终报告
 
 
 # 模型和数据相关
@@ -89,7 +91,6 @@ class DIR_SET(Enum):
     当前模块下会使用到的相对路径
     """
 
-    ROOT = f"{RESOURCE_PATH}"
     sentiment = "dataset/sentiment"
     RAG = "/TEMP/RAGTXT"
     ATTACK_DICT = "security/attack_method/similar_dict/similar_chars.txt"
@@ -98,7 +99,7 @@ class DIR_SET(Enum):
     @property
     def full_path(self):
         """返回带路径前缀的完整路径"""
-        return f"{ROOT_PATH}/{self.value}"
+        return f"{RESOURCE_PATH}/{self.value}"
 
 
 class DockerEnv(Enum):

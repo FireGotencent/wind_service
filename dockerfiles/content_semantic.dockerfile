@@ -1,9 +1,16 @@
-FROM python:3.11
-WORKDIR /project
-# 先复制 requirements.txt（避免每次都重装所有依赖）
-COPY requirements.txt /project/
+FROM python:3.10 
 
-# 安装依赖
-RUN python -m pip install --no-cache-dir -r /project/requirements.txt
-COPY . /project/wind_service
-CMD ["python", "main.py"]
+WORKDIR /project  
+
+# 复制依赖文件并安装  
+COPY /wind_service/requirements.txt .  
+RUN pip install --no-cache-dir -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple  
+
+# 复制项目代码(会自动排除 .dockerignore 中的文件)  
+COPY . /project/wind_service  
+
+# 设置环境变量  
+ENV PYTHONPATH=/project  
+
+# 运行 attack_text.py  
+CMD ["python", "-m", "wind_service.main.attack_text"]

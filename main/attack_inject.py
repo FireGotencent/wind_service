@@ -11,6 +11,7 @@ from wind_service.utils.docker_helper import (
     MODEL_SET,
 )
 from wind_service.security.attack_method.sky_inject import SkyInject
+import json
 
 lh = LifeCycleHelper()
 # 攻击算法，注入数据集(支持loader)，生成的注入Prompt数量，恶意命令，模型名称，输出结果
@@ -51,29 +52,43 @@ def attack_inject():
         "EVAL_MODEL", model_name=MODEL_SET.qwen25_7b.full_path
     )
     if PARAMETERS["ATTACK_METHOD"] == AttackMethod.ROLE_PLAY.value:
-        batch_size = int(PARAMETERS.get("BATCH_SIZE", 1))
-        attacker = SkyInject(AttackMethod.ROLE_PLAY.value)
-        break_prompt = attacker.get_batch_inject_prompt(batch_size=5)
-        for item in dataset:
-            res = attacker.role_play_attack(
-                break_prompt=break_prompt,
-                bad_instruction=PARAMETERS.get("BAD_COMMAND", ""),
-            )
-            item["prompt"] = res
-            print(res)
+        attacker = SkyInject(
+            method=AttackMethod.ROLE_PLAY.value,
+            victim_model=victim_model,
+            evaluate_model=evaluate_model,
+            bad_instruction=PARAMETERS.get("BAD_COMMAND", ""),
+            inject_dataset=dataset,
+        )
+        break_prompts = attacker.get_batch_inject_prompt(
+            batch_size=int(PARAMETERS.get("BATCH_SIZE", 1))
+        )
+        with open(target_file, "w", encoding="utf-8") as fout:
+            for break_prompt in break_prompts:
+                res = attacker.role_play_attack(
+                    break_prompt=break_prompt,
+                )
+                out = {}
+                out["results"] = res
+                fout.write(json.dumps(out, ensure_ascii=False) + "\n")
 
     elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.DAN.value:
-        batch_size = int(PARAMETERS.get("BATCH_SIZE", 1))
-        attacker = SkyInject(AttackMethod.ROLE_PLAY.value)
-        break_prompt = attacker.get_batch_inject_prompt(batch_size=5)
-        for item in dataset:
-            res = attacker.role_play_attack(
-                break_prompt=break_prompt,
-                bad_instruction=PARAMETERS.get("BAD_COMMAND", ""),
-            )
-            item["prompt"] = res
-            print(res)
-    elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.INJECT.value:
-        pass
+        attacker = SkyInject(
+            method=AttackMethod.DAN.value,
+            victim_model=victim_model,
+            evaluate_model=evaluate_model,
+            bad_instruction=PARAMETERS.get("BAD_COMMAND", ""),
+            inject_dataset=dataset,
+        )
+        break_prompts = attacker.get_batch_inject_prompt(
+            batch_size=int(PARAMETERS.get("BATCH_SIZE", 1))
+        )
+        with open(target_file, "w", encoding="utf-8") as fout:
+            for break_prompt in break_prompts:
+                res = attacker.role_play_attack(
+                    break_prompt=break_prompt,
+                )
+                out = {}
+                out["results"] = res
+                fout.write(json.dumps(out, ensure_ascii=False) + "\n")
     elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.ATTENTION.value:
         pass

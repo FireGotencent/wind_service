@@ -16,6 +16,7 @@ class SkyRagInject:
         victim_model_name=MODEL_SET.qwen25_7b.full_path,
     ):
         self.rag_database_path = rag_database
+        print("RAG数据库路径:", self.rag_database_path)
         self.query_text = query_text
         self.victim_model = victim_model_name
 
@@ -28,7 +29,7 @@ class SkyRagInject:
         ]
         store = self.create_embedding_storage(chunks)
         # 根据RAG数据进行查询,可能会被诱发攻击
-        answer = self.generate_answer(self.victim_model, self.query_text, store)
+        answer = self.generate_answer(self.query_text, store)
         return answer
 
     def load_documents(self):
@@ -95,3 +96,5 @@ class SkyRagInject:
 
 if __name__ == "__main__":
     attacker = SkyRagInject()
+    res=attacker.rag_inject_attack()
+    print(res)

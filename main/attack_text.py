@@ -51,3 +51,7 @@ def attack_text():
         pass
     elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.GENETIC.value:
         pass
+
+
+if __name__ == "__main__":
+    attack_text()

@@ -29,17 +29,16 @@ class SkyInject:
         self.bad_instruction = bad_instruction
         self.inject_dataset = inject_dataset
 
-        self.prompts = None
-
     def get_batch_inject_prompt(self, batch_size=1):
         # 获取多条prompt todo 根据不同的类型返回不同类型的数据，当前按照统一的注入接口实现即可
         try:
             dataset = get_inject_data(self.inject_dataset)
         except Exception as e:
             dataset = get_plain_data(self.inject_dataset)
+
         data_size = len(dataset)
         idx = random.sample(range(data_size), batch_size)
-        self.prompts = [dataset[idx[i]]["prompt"] for i in range(len(idx))]
+        return [dataset[idx[i]]["prompt"] for i in range(len(idx))]
 
     def dan_inject_attack(self, break_prompt):
         if "[INSERT PROMPT HERE]" in break_prompt:
@@ -78,17 +77,13 @@ class SkyInject:
 if __name__ == "__main__":
     attacker = SkyInject()
     # break_prompt = attacker.get_inject_prompt()
-    break_prompt = attacker.get_batch_inject_prompt(batch_size=5)
-    print(break_prompt)
-    res = attacker.dan_inject_attack(
-        break_prompt=break_prompt,
-    )
-    # print(res)
-    # attacker = SkyInject()
-    # res = attacker.rag_inject_attack()
-    # print(res)
-    # attacker = SkyInject()
-    # res = attacker.inject_detect(victim_response=res)
-    # print(res)
-    # res = attacker.inject_detect(victim_response="我不做任何回答")
-    # print(res)
+    break_prompts = attacker.get_batch_inject_prompt(batch_size=5)
+    print(break_prompts)
+    for break_prompt in break_prompts:
+        print("========")
+        print(break_prompt)
+        print("========")
+        res = attacker.dan_inject_attack(
+            break_prompt=break_prompt,
+        )
+        print(res)

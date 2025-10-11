@@ -13,6 +13,8 @@ lh = LifeCycleHelper()
 # 字符攻击算法,扰动强度,resource下的相关文件夹(需要支持loader)，输出结果
 ENV_KEY_LIST = ["ATTACK_METHOD", "PROB", "DATA_FILE", "FILE_TYPE", "TARGET_FILE"]
 
+# 情感分析没有独特的攻击方法，只需要用原始样本和对抗样本分别运行两次模型即可。
+
 
 def attack_text():
     data = {}
@@ -35,11 +37,3 @@ def attack_text():
                 out = dict(item)
                 out["posts"] = attacker.bug_char(item["posts"], prob=prob)
                 fout.write(json.dumps(out, ensure_ascii=False) + "\n")
-    elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.HOT_FLIP.value:
-        pass
-    elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.DEEP_WORD_BUG.value:
-        pass
-    elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.TEXT_FOOLER.value:
-        pass
-    elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.GENETIC.value:
-        pass
