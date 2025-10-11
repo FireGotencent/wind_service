@@ -58,13 +58,16 @@ class TaskService(CommonService[Task, Task, Task]):
 
     @safe(exceptions=(Exception,))
     def docker_run(self, image: DockerImage, task: Task, options: dict[str, Any]):
-        return self.docker_client.containers.run(
+        logger.info(f"{options = }")
+        container = self.docker_client.containers.run(
             image=image.image_id,
             detach=True,
             name=task.name,
             remove=True,
-            **options
+            **options,
         )
+        return container
+
 
     def docker_stop(self, task: Task, timeout=3):
         return ResultE.do(
@@ -177,6 +180,9 @@ class TaskService(CommonService[Task, Task, Task]):
                 con.name: vol.container_path
                 for con, vol in zip(contexts, task.volume_mappings)
             }
+        if task.command:
+            run_args["command"] = task.command
+            # run_args["entrypoint"] = task.command[0]
 
         yield run_args
 
