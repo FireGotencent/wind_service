@@ -161,8 +161,8 @@ async def start_task(
     user_name:      str = "zhangxueyou",
     task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
     BUCKET: MinioBucket = Depends(get_minio),
-    volume_mappings: list[VolumeMapping] = Body(...),
-    device_ids: list[str] = Body(...),
+    volume_mappings: Optional[list[VolumeMapping]] = Body(..., examples=[]),
+    device_ids: Optional[list[str]] = Body(..., examples=[]),
 ):
 
     async def stream_data():
@@ -175,34 +175,32 @@ async def start_task(
             if not real_task.runable():
                 yield error_sse(f"task {task.name} is {task.task_status}, not allowed to run!", task).model_dump_json()
                 return
-            async with task_service._build_run_arguments(
-                    BUCKET,
+            initial_task = await task_service.start_task(
                     db,
                     real_task,
                     device_ids=device_ids,
                     volume_mappings=volume_mappings
-                ) as cmd:
-                initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
-                if not is_successful(initial_task._inner_value):
-                    yield error_sse(str(initial_task.failure()), real_task).model_dump_json()
-                    return
+            ).awaitable()
+            if not is_successful(initial_task._inner_value):
+                yield error_sse(str(initial_task.failure()), real_task).model_dump_json()
+                return
 
-                container = initial_task._inner_value.unwrap()
-                async for d in container_output(container):
-                    yield SseMessage(
-                        data=SseResponse(
-                            resp_code=200,
-                            resp_msg="操作成功",
-                            data=SseData(
-                                **d,
-                                task_run_id=task.id,
-                                task_name=task.name,
-                                task_type="once",
-                                user_name="user",
-                            )
+            container = initial_task._inner_value.unwrap()
+            async for d in container_output(container):
+                yield SseMessage(
+                    data=SseResponse(
+                        resp_code=200,
+                        resp_msg="操作成功",
+                        data=SseData(
+                            **d,
+                            task_run_id=task.id,
+                            task_name=task.name,
+                            task_type="once",
+                            user_name="user",
                         )
-                    ).model_dump_json()
-                    await asyncio.sleep(0)
+                    )
+                ).model_dump_json()
+                await asyncio.sleep(0)
             # COMPLETED
             if not is_successful(res := (await task_service.set_task_status(db, real_task, TaskStatus.COMPLETED))._inner_value):
                 yield error_sse(str(res.failure()), task).model_dump_json()
@@ -213,11 +211,10 @@ async def start_task(
 # 非阻塞启动任务（用于模型服务）
 @router.post("/start-async/")
 async def start_task_async(
-    volume_mappings: list[VolumeMapping] = Body(...),
-    device_ids: list[str] = Body(...),
     task_run_id: str = Body(...),
+    volume_mappings: Optional[list[VolumeMapping]] = Body(..., examples=[]),
+    device_ids: Optional[list[str]] = Body(..., example=[]),
     task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
-    BUCKET: MinioBucket = Depends(get_minio),
     db: AsyncSession = Depends(get_async_db),
 ):
     """
@@ -229,46 +226,38 @@ async def start_task_async(
         if not is_successful(lock_task):
             raise HTTPException(status_code=500, detail=f"Failed to lock task: {lock_task.failure()}")
 
-        real_task: Task = lock_task.unwrap()
+        real_task: Task = result_into_response(lock_task)
         if not real_task.runable():
             raise HTTPException(
-                status_code=400, 
+                status_code=400,
                 detail=f"Task {task.name} is {task.task_status}, not allowed to run!"
             )
 
         # 启动任务但不等待完成
-        async with task_service._build_run_arguments(BUCKET, db, real_task, device_ids=device_ids, volume_mappings=volume_mappings) as cmd:
-            initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
-            if not is_successful(initial_task._inner_value):
-                raise HTTPException(status_code=500, detail=f"Failed to start task: {initial_task.failure()}")
-            container = unwrap_result(initial_task)._inner_value
+        container = await future_result_into_response(task_service.start_task(
+            db,
+            real_task,
+            device_ids=device_ids,
+            volume_mappings=volume_mappings
+        ))
 
-            # 构建端口映射信息
-            port_info = [
-                {
-                    "host_port": pm["host_port"],
-                    "container_port": pm["container_port"],
-                    "protocol": pm["protocol"]
-                } for pm in real_task.port_mappings
-            ]
+        # 构建端口映射信息
+        port_info = [
+            {
+                "host_port": pm["host_port"],
+                "container_port": pm["container_port"],
+                "protocol": pm["protocol"]
+            } for pm in real_task.port_mappings
+        ]
 
-            return {
-                "task_id": real_task.id,
-                "task_name": real_task.name,
-                "status": real_task.task_status.value,
-                "container_id": str(container.id),
-                "port_mappings": port_info,
-                "message": "模型启动成功，可以使用 /predict/ API 进行推理"
-            }
-
-@router.get("/abc")
-async def main():
-    async def iterator():
-        for i in range(110):
-            await asyncio.sleep(1)
-            time.sleep(1)
-            yield str(i) + "\n\n"
-    return StreamingResponse(iterator(), headers={"Content-Type": "text/event-stream"})
+        return {
+            "task_id":       real_task.id,
+            "task_name":     real_task.name,
+            "status":        real_task.task_status.value,
+            "container_id":  str(container.id),
+            "port_mappings": port_info,
+            "message":       "模型启动成功，可以使用 /predict/ API 进行推理"
+        }
 
 @router.get("", response_model=list[Task])
 async def get_tasks(
@@ -282,7 +271,6 @@ async def get_tasks(
     result = task_service.get_multi(db, skip=skip, limit=limit)
     # logger.info(f"{result = }")
     return await future_result_into_response(result)
-
 
 
 # 6. 启动任务
@@ -346,7 +334,7 @@ async def get_task_status(
     return {
         "task_id": task.id,
         "task_name": task.name,
-        "status": task.task_status.value,
+        "status": await future_result_into_response(task_service.get_container_status(db, task)) if task.task_status == TaskStatus.RUNNING else task.task_status.value,
         "container_id": task.container_id,
         "port_mappings": [
             {
@@ -360,3 +348,19 @@ async def get_task_status(
         "description": task.description,
         "command": task.command
     }
+
+@router.post("/history_config")
+async def get_task_history(
+    task_id: str = Body(...),
+    task: Task = Depends(EnsureExist(Task, alias="task_id", column="id")),
+    db: AsyncSession = Depends(get_async_db),
+):
+    return await future_result_into_response(task_service.history_container_meta(task))
+
+@router.post("/history_log")
+async def get_task_history_log(
+    task_id: str = Body(...),
+    task: Task = Depends(EnsureExist(Task, alias="task_id", column="id")),
+    db: AsyncSession = Depends(get_async_db),
+):
+    return await future_result_into_response(task_service.history_container_log(task))

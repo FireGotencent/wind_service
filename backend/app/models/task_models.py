@@ -9,7 +9,7 @@ from .        import TableBase
 class TaskStatus(str, Enum):
    PENDING   = "pending"
    RUNNING   = "running"
-   COMPLETED = "completed"
+   COMPLETED = "exited"
    FAILED    = "failed"
    Created   = "created"
 
@@ -19,7 +19,7 @@ class VolumeMappingUpdate(SQLModel):
     mode:           str = "rw"
 
 class VolumeMapping(SQLModel):
-    local_path:        str
+    local_path: str
     container_path: str
     mode:           str = "rw"
 

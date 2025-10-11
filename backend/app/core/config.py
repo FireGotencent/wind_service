@@ -127,6 +127,7 @@ class Settings(BaseSettings):
     }
 
     image_fs_timeout: int = 600
+    backend_network: str = "wind_service_backend"
 
 
 settings = Settings()  # type: ignore

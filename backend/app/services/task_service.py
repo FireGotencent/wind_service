@@ -50,6 +50,12 @@ class TaskService(CommonService[Task, Task, Task]):
     def _get_container(self, id: str):
         return self.docker_client.containers.get(id)
 
+    async def _async_get_container(self, id: str) -> ResultE[Container]:
+        return await run_sync(
+            lambda container_id: safe(self.docker_client.containers.get)(container_id),
+            id
+        )
+
     @future_safe
     async def consumer(self, awaitable, enqueue_callback=lambda : (), finish_callback=lambda : (), error_callback=lambda : ()):
         async with self.semaphore:
@@ -58,14 +64,45 @@ class TaskService(CommonService[Task, Task, Task]):
         # unwrap_result(finish_callback())
         return value
 
+    @future
+    async def history_containers(self, task: Task) -> ResultE[list[Container]]:
+        if task.container_id is None:
+            return Success([])
+        logger.info(f"enter history_containers")
+        container_results = await asyncio.gather(*[
+            self._async_get_container(name + str(count))
+            for name, suffix in (self.__extract_decimal_suffix(task.container_id),)
+            for count in range(suffix + 1)
+        ])
+        logger.info(f"leave history_containers")
+        return Fold.collect_all(
+            container_results,
+            ResultE.from_value(())
+        ) or Success([])
+
+    def history_container_meta(self, task: Task) -> FutureResultE[list[dict]]:
+        return FutureResultE.from_typecast(
+            self.history_containers(task)
+        ).map(lambda containers: [container.attrs for container in containers])
+
+    def history_container_log(self, task: Task) -> FutureResultE[list[dict]]:
+        return FutureResultE.from_typecast(
+            self.history_containers(task)
+        ).map(lambda containers: [
+            {
+                container.name: container.logs().decode()
+            }
+            for container in containers
+        ])
+
+
     @safe(exceptions=(Exception,))
-    def docker_run(self, image: DockerImage, task: Task, options: dict[str, Any]):
+    def docker_run(self, image: DockerImage, name: str, options: dict[str, Any]):
         try:
             logger.info(f"{options = }")
             container = self.docker_client.containers.run(
                 image=image.image_id,
-                detach=True,
-                name=task.name,
+                name=name,
                 remove=False,
                 **options,
             )
@@ -74,6 +111,32 @@ class TaskService(CommonService[Task, Task, Task]):
             logger.error(f"{e = }")
             raise e
 
+    @staticmethod
+    def __extract_decimal_suffix(s: str):
+        logger.info(f"enter __extract_decimal_suffix({s})")
+        if not s:
+            return (s, 0)
+        if not s[-1].isdigit():
+            return (s, 0)
+        i = len(s) - 1
+        while i >= 0 and s[i].isdigit():
+            i -= 1
+        number_str = s[i+1:]
+        logger.info(f"leave __extract_decimal_suffix({s})")
+        return (s[: i + 1], int(number_str))
+
+    @staticmethod
+    def __increment_string(s: str):
+        if not s:
+            return '1'
+        (name, suffix) = TaskService.__extract_decimal_suffix(s)
+        return name + str(suffix + 1)
+
+
+    def get_last_container_id(self, task: Task) -> str:
+        if task.container_id:
+            return TaskService.__increment_string(task.container_id)
+        return task.name if task.name[-1].isdigit() else task.name + '1'
 
     def docker_stop(self, task: Task, timeout=3):
         return ResultE.do(
@@ -87,13 +150,26 @@ class TaskService(CommonService[Task, Task, Task]):
             container
             async for image     in image_service.get(db, task.image_id)
             async for _         in self.set_task_status(db, task, TaskStatus.PENDING)
-            async for container in FutureResultE.from_result(image.bind(lambda image: self.docker_run(image, task, options)))
+            async for container in FutureResultE.from_result(
+                image.bind(lambda image: self.docker_run(
+                        image,
+                        self.get_last_container_id(task),
+                        options
+                    )))
             async for _         in self.set_last_container_id(db, task, str(container.name))
             async for _         in self.set_task_status(db, task, TaskStatus.RUNNING)
         )
 
-    def start_task(self, db: AsyncSession, task: Task, options: dict[str, Any]) -> FutureResultE[Container]:
-        return self.pending_task(db, task, options)
+    def start_task(self, db: AsyncSession, task: Task, **options) -> FutureResultE[Container]:
+        return self.pending_task(
+            db,
+            task,
+            task_service._build_run_arguments(
+                task,
+                device_ids=options.get("device_ids"),
+                volume_mappings=options.get("volume_mappings")
+            )
+        )
 
     def stop_task(self, task: Task, timeout: int) -> ResultE[Task]:
         return self.docker_stop(task, timeout).map(lambda _: task)
@@ -106,134 +182,97 @@ class TaskService(CommonService[Task, Task, Task]):
         task.container_id = container_id
         return FutureResultE.from_typecast(task_service.update_with_lock(db, db_obj=task, obj_in=task))
 
-    def get_container_by_id(self, id: str):
-        task.container_id = container_id
+    def get_container_by_id(self, db, task: Task, id: str):
+        task.container_id = id
         return FutureResultE.from_typecast(task_service.update_with_lock(db, db_obj=task, obj_in=task))
 
-    @asynccontextmanager
-    async def _build_run_arguments(
+    def get_container_status(self, db, task: Task):
+        if task.container_id is None:
+            return FutureResultE.from_value(TaskStatus.Created)
+        match task.task_status:
+            case TaskStatus.RUNNING:
+                return FutureResultE.do(
+                    new_task.task_status
+                    async for container in FutureResultE.from_typecast(future(self._async_get_container)(task.container_id))
+                    async for new_task      in self.set_task_status(db, task, TaskStatus(container.status))
+                )
+            case other:
+                return FutureResultE.from_value(other)
+
+    def _build_run_arguments(
             self,
-            BUCKET: MinioBucket,
-            db: AsyncSession,
             task: Task,
+            detach: bool = True,
+            working_dir: Optional[str] = None,
             device_ids: Optional[list[str]] = None,
             volume_mappings: Optional[list[VolumeMapping]] = None
-        ):
+        ) -> dict[str, Any]:
         """构建Docker运行参数"""
         run_args = {
+            "detach": True
         }
 
         task = Task(**task.model_dump())
-        task.port_mappings=[PortMapping(**mapping) for mapping in task.port_mappings]
-        task.volume_mappings=[VolumeMapping(**mapping) for mapping in task.volume_mappings]
-        task.device_mappings=[DeviceMapping(**mapping) for mapping in task.device_mappings]
+        task.port_mappings=[PortMapping(**mapping.model_dump()) for mapping in task.port_mappings]
+        task.volume_mappings=[VolumeMapping(**mapping.model_dump()) for mapping in task.volume_mappings]
+        task.device_mappings=[DeviceMapping(**mapping.model_dump()) for mapping in task.device_mappings]
+        # 目录
+        if working_dir:
+            run_args["working_dir"] = working_dir
 
         # 端口映射
         if task.port_mappings:
-            ports = {}
-            for port in task.port_mappings:
-                logger.info(f"{port = }")
-                key = f"{port.container_port}/{port.protocol}"
-                ports[key] = port.host_port
-            run_args["ports"] = ports
-
-            net = self.docker_client.networks.get("wind_service_backend")
-            logger.info(f"{net = } {net.id = }")
-            run_args["network"] = self.docker_client.networks.get("wind_service_backend").name
+            run_args["ports"] = {
+                f"{port.container_port}/{port.protocol}": port.host_port
+                for port in task.port_mappings
+            }
+            run_args["network"] = settings.backend_network
 
         # 环境变量
         if task.environment_variables:
             run_args["environment"] = task.environment_variables
-
-        # if task.device_mappings:
-            # devices = []
-            # for device in task.device_mappings:
-                # devices.append(
-                    # f"{device.host_device}:{device.container_device}:{device.permissions}"
-                # )
-            # run_args["devices"] = devices
 
         # 资源限制
         if task.mem_limit:
             run_args["mem_limit"] = task.mem_limit
 
         # GPU支持
-        # if task.gpu_enabled:
-        if device_ids:
-            # 使用指定的设备ID
+        if task.gpu_enabled or device_ids:
             run_args["device_requests"] = [
                 DeviceRequest(
                     driver="nvidia",
-                    device_ids=device_ids,
+                    device_ids=device_ids if device_ids else ["-1"],
                     capabilities=[["gpu"]]
                 )
             ]
-        else:
-            run_args["device_requests"] = [
-                DeviceRequest(
-                    driver="nvidia",
-                    device_ids=["-1"],
-                    capabilities=[["gpu"]]
-                )
-            ]
-
 
         # 卷映射
-        # if task.volume_mappings:
-            # logger.info(f"{task.volume_mappings = }")
-            # files: list[UploadedFile] = result_into_response(Fold.collect(
-                # await asyncio.gather(*[
-                    # FutureResultE.from_typecast(file_service.get(db, mapping.file_id)).awaitable()
-                    # for mapping in task.volume_mappings
-                # ]),
-                # IOResultE.from_value(())
-            # ))
-
-            # contexts = [
-                # TempMinioFile(
-                    # BUCKET,
-                    # settings.MINIO["data_source_bucket"],
-                    # file.file_path,
-                    # mode="rb+"
-                # )
-                # for file in files
-            # ]
-            # result_into_response(
-                # Fold.collect(
-                    # await asyncio.gather(*[ context.__aenter__() for context in contexts ]
-                    # ),
-                    # ResultE.from_value(())
-                # )
-            # )
-
-            # run_args["volumes"] = {
-                # con.name: vol.container_path
-                # for con, vol in task.volume_mappings
-            # }
-
-        if volume_mappings:
+        if task.volume_mappings:
             run_args["volumes"] = {
                 mapping.local_path:  {
                     "bind": mapping.container_path,  # 容器内的挂载路径
-                    "mode": "rw"                # 挂载模式：ro（只读）或 rw（读写）
+                    "mode": mapping.mode                # 挂载模式：ro（只读）或 rw（读写）
                 }
-                for mapping in volume_mappings
+                for mapping in task.volume_mappings
+            }
+
+        if volume_mappings:
+            run_args["volumes"] ={
+                **run_args.get("volumes", {}),
+                **{
+                    mapping.local_path:  {
+                        "bind": mapping.container_path,  # 容器内的挂载路径
+                        "mode": mapping.mode                # 挂载模式：ro（只读）或 rw（读写）
+                    }
+                    for mapping in volume_mappings
+                }
             }
 
         if task.command:
             run_args["command"] = task.command
-            # run_args["entrypoint"] = task.command[0]
+            run_args["entrypoint"] = []
 
-        yield run_args
-
-        if task.volume_mappings:
-            result_into_response(
-                Fold.collect(
-                    await asyncio.gather(*[ context.__aexit__(None, None, None) for context in contexts ]
-                    ),
-                    ResultE.from_value(())
-                )
-            )
+        return run_args
 
 
 
