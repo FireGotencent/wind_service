@@ -9,7 +9,7 @@ from contextlib                  import asynccontextmanager
 from pathlib                     import Path
 from docker.models.containers    import Container
 from anyio.to_thread             import run_sync
-from typing                      import Any
+from typing                      import Any, Optional
 from app.services.image_service  import image_service
 from app.services.upload_service import file_service, UploadedFile
 from fastapi                     import Depends
@@ -101,7 +101,7 @@ class TaskService(CommonService[Task, Task, Task]):
         return FutureResultE.from_typecast(task_service.update_with_lock(db, db_obj=task, obj_in=task))
 
     @asynccontextmanager
-    async def _build_run_arguments(self, BUCKET: MinioBucket, db: AsyncSession, task: Task):
+    async def _build_run_arguments(self, BUCKET: MinioBucket, db: AsyncSession, task: Task, device_ids: Optional[list[str]] = None):
         """构建Docker运行参数"""
         run_args = {
         }
@@ -140,13 +140,24 @@ class TaskService(CommonService[Task, Task, Task]):
 
         # GPU支持
         if task.gpu_enabled:
-            run_args["device_requests"] = [
-                {
-                    "Driver": "nvidia",
-                    "Count": -1,  # 所有GPU
-                    "Capabilities": [["gpu"]]
-                }
-            ]
+            if device_ids:
+                # 使用指定的设备ID
+                run_args["device_requests"] = [
+                    {
+                        "Driver": "nvidia",
+                        "DeviceIDs": device_ids,
+                        "Capabilities": [["gpu"]]
+                    }
+                ]
+            else:
+                # 使用所有GPU
+                run_args["device_requests"] = [
+                    {
+                        "Driver": "nvidia",
+                        "Count": -1,  # 所有GPU
+                        "Capabilities": [["gpu"]]
+                    }
+                ]
 
         # 卷映射
         if task.volume_mappings:

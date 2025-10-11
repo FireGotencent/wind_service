@@ -205,6 +205,7 @@ async def start_task(
 @router.post("/start-async/")
 async def start_task_async(
     task_run_id: str = Body(...),
+    device_ids: Optional[list[str]] = Body(default=None),
     task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
     BUCKET: MinioBucket = Depends(get_minio),
     db: AsyncSession = Depends(get_async_db),
@@ -226,7 +227,7 @@ async def start_task_async(
             )
         
         # 启动任务但不等待完成
-        async with task_service._build_run_arguments(BUCKET, db, real_task) as cmd:
+        async with task_service._build_run_arguments(BUCKET, db, real_task, device_ids=device_ids) as cmd:
             initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
             if not is_successful(initial_task._inner_value):
                 raise HTTPException(status_code=500, detail=f"Failed to start task: {initial_task.failure()}")
