@@ -234,20 +234,20 @@ async def start_task_async(
             container = initial_task._inner_value.unwrap()
             
             # 构建端口映射信息
-            assigned_ports = {}
-            for port_mapping in real_task.port_mappings:
-                assigned_ports[f"container_{port_mapping.container_port}"] = port_mapping.host_port
-            
-            # 更新任务的端口信息
-            real_task.assigned_ports = assigned_ports
-            await task_service.update(db, db_obj=real_task, obj_in=real_task)
+            port_info = [
+                {
+                    "host_port": pm.host_port,
+                    "container_port": pm.container_port,
+                    "protocol": pm.protocol
+                } for pm in real_task.port_mappings
+            ]
             
             return {
                 "task_id": real_task.id,
                 "task_name": real_task.name,
                 "status": real_task.task_status.value,
                 "container_id": str(container.id),
-                "assigned_ports": assigned_ports,
+                "port_mappings": port_info,
                 "message": "模型启动成功，可以使用 /predict/ API 进行推理"
             }
 
@@ -315,15 +315,15 @@ async def predict_with_model(
         )
     
     # 检查端口映射
-    if not task.assigned_ports:
+    if not task.port_mappings:
         raise HTTPException(
             status_code=400, 
             detail="No port mappings found for this task"
         )
     
     # 获取第一个可用的端口（假设模型运行在第一个端口上）
-    first_port_key = list(task.assigned_ports.keys())[0]
-    host_port = task.assigned_ports[first_port_key]
+    first_port_mapping = task.port_mappings[0]
+    host_port = first_port_mapping.host_port
     
     # 构造请求URL
     model_url = f"http://localhost:{host_port}/predict"
@@ -383,7 +383,6 @@ async def get_task_status(
         "task_name": task.name,
         "status": task.task_status.value,
         "container_id": task.container_id,
-        "assigned_ports": task.assigned_ports,
         "port_mappings": [
             {
                 "host_port": pm.host_port,
