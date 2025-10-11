@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import base64
 import asyncio
+import time
 
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -10,7 +11,7 @@ from fastapi import FastAPI, Path, Query, HTTPException, Body
 from pydantic import BaseModel
 from typing import Optional
 from sse_starlette import EventSourceResponse
-import time
+from fastapi.responses import RedirectResponse
 
 
 from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, async_get_db_with_lock, AsyncSession, get_async_db
@@ -171,7 +172,6 @@ async def start_task(
             if not real_task.runable():
                 yield error_sse(f"task {task.name} is {task.task_status}, not allowed to run!", task).model_dump_json()
                 return
-            logger.info(f"{type(real_task.environment_variables) = }")
             async with task_service._build_run_arguments(BUCKET, db, real_task) as cmd:
                 initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
                 if not is_successful(initial_task._inner_value):
@@ -236,9 +236,9 @@ async def start_task_async(
             # 构建端口映射信息
             port_info = [
                 {
-                    "host_port": pm.host_port,
-                    "container_port": pm.container_port,
-                    "protocol": pm.protocol
+                    "host_port": pm["host_port"],
+                    "container_port": pm["container_port"],
+                    "protocol": pm["protocol"]
                 } for pm in real_task.port_mappings
             ]
             
@@ -296,7 +296,7 @@ async def stop_task(
 #     return {"message": f"Task with ID {task_id} has been deleted successfully."}
 
 # 模型推理代理API
-@router.post("/predict/{task_id}")
+@router.post("/predict/")
 async def predict_with_model(
     task_id: str,
     request_data: dict = Body(...),
@@ -314,64 +314,15 @@ async def predict_with_model(
             detail=f"Task {task.name} is not running (status: {task.task_status})"
         )
     
-    # 检查端口映射
-    if not task.port_mappings:
-        raise HTTPException(
-            status_code=400, 
-            detail="No port mappings found for this task"
-        )
-    
     # 获取第一个可用的端口（假设模型运行在第一个端口上）
     first_port_mapping = task.port_mappings[0]
     host_port = first_port_mapping.host_port
-    
-    # 构造请求URL
-    model_url = f"http://localhost:{host_port}/predict"
-    
-    try:
-        # 构造HTTP请求到模型
-        import httpx
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                model_url,
-                json=request_data,
-                headers={"Content-Type": "application/json"}
-            )
-            
-            if response.status_code == 200:
-                return {
-                    "task_id": task_id,
-                    "task_name": task.name,
-                    "model_url": model_url,
-                    "result": response.json(),
-                    "status": "success"
-                }
-            else:
-                raise HTTPException(
-                    status_code=response.status_code,
-                    detail=f"Model request failed: {response.text}"
-                )
-                
-    except httpx.ConnectError:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Cannot connect to model at {model_url}. Model may not be ready yet."
-        )
-    except httpx.TimeoutException:
-        raise HTTPException(
-            status_code=504,
-            detail="Model request timeout"
-        )
-        except Exception as e:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Error calling model: {str(e)}"
-            )
+    return redirectresponse(url=target_url, status_code=302)
 
 # 查询任务状态和端口信息
-@router.get("/status/{task_id}")
+@router.post("/status")
 async def get_task_status(
-    task_id: str,
+    task_id: str = Body(...),
     task: Task = Depends(EnsureExist(Task, alias="task_id", column="id")),
     db: AsyncSession = Depends(get_async_db),
 ):
@@ -385,9 +336,9 @@ async def get_task_status(
         "container_id": task.container_id,
         "port_mappings": [
             {
-                "host_port": pm.host_port,
-                "container_port": pm.container_port,
-                "protocol": pm.protocol
+                "host_port": pm["host_port"],
+                "container_port": pm["container_port"],
+                "protocol": pm["protocol"]
             } for pm in task.port_mappings
         ],
         "started_at": task.started_at.isoformat() if task.started_at else None,
