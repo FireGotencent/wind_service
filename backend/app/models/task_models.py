@@ -67,6 +67,9 @@ class Task(TableBase, table=True):
     mem_limit: Optional[str] = None
     cpu_shares: Optional[int] = None
     gpu_enabled: Optional[bool] = None
+    
+    # 实际分配的端口信息（用于代理API）
+    assigned_ports: dict[str, int] = Field(default={}, sa_column=Column(JSON))
 
     def runable(self):
         return (self.task_status != TaskStatus.RUNNING or self.task_status != TaskStatus.PENDING)

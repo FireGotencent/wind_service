@@ -201,6 +201,56 @@ async def start_task(
 
     return EventSourceResponse(stream_data(), headers={"Content-Type": "text/event-stream"})
 
+# 非阻塞启动任务（用于模型服务）
+@router.post("/start-async/")
+async def start_task_async(
+    task_run_id: str = Body(...),
+    task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
+    BUCKET: MinioBucket = Depends(get_minio),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """
+    非阻塞启动任务，用于模型服务
+    返回任务状态和端口信息，任务在后台运行
+    """
+    async with async_get_db_with_lock(task_service, task.id) as db_task:
+        db, lock_task = db_task
+        if not is_successful(lock_task):
+            raise HTTPException(status_code=500, detail=f"Failed to lock task: {lock_task.failure()}")
+        
+        real_task: Task = lock_task.unwrap()
+        if not real_task.runable():
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Task {task.name} is {task.task_status}, not allowed to run!"
+            )
+        
+        # 启动任务但不等待完成
+        async with task_service._build_run_arguments(BUCKET, db, real_task) as cmd:
+            initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
+            if not is_successful(initial_task._inner_value):
+                raise HTTPException(status_code=500, detail=f"Failed to start task: {initial_task.failure()}")
+            
+            container = initial_task._inner_value.unwrap()
+            
+            # 构建端口映射信息
+            assigned_ports = {}
+            for port_mapping in real_task.port_mappings:
+                assigned_ports[f"container_{port_mapping.container_port}"] = port_mapping.host_port
+            
+            # 更新任务的端口信息
+            real_task.assigned_ports = assigned_ports
+            await task_service.update(db, db_obj=real_task, obj_in=real_task)
+            
+            return {
+                "task_id": real_task.id,
+                "task_name": real_task.name,
+                "status": real_task.task_status.value,
+                "container_id": str(container.id),
+                "assigned_ports": assigned_ports,
+                "message": "模型启动成功，可以使用 /predict/ API 进行推理"
+            }
+
 @router.get("/abc")
 async def main():
     async def iterator():
@@ -244,3 +294,105 @@ async def stop_task(
 #     if not task:
 #         raise HTTPException(status_code=404, detail="Task not found")
 #     return {"message": f"Task with ID {task_id} has been deleted successfully."}
+
+# 模型推理代理API
+@router.post("/predict/{task_id}")
+async def predict_with_model(
+    task_id: str,
+    request_data: dict = Body(...),
+    task: Task = Depends(EnsureExist(Task, alias="task_id", column="id")),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """
+    代理请求到运行中的模型
+    通过构造HTTP请求转发到容器的推理端口
+    """
+    # 检查任务状态
+    if task.task_status != TaskStatus.RUNNING:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Task {task.name} is not running (status: {task.task_status})"
+        )
+    
+    # 检查端口映射
+    if not task.assigned_ports:
+        raise HTTPException(
+            status_code=400, 
+            detail="No port mappings found for this task"
+        )
+    
+    # 获取第一个可用的端口（假设模型运行在第一个端口上）
+    first_port_key = list(task.assigned_ports.keys())[0]
+    host_port = task.assigned_ports[first_port_key]
+    
+    # 构造请求URL
+    model_url = f"http://localhost:{host_port}/predict"
+    
+    try:
+        # 构造HTTP请求到模型
+        import httpx
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(
+                model_url,
+                json=request_data,
+                headers={"Content-Type": "application/json"}
+            )
+            
+            if response.status_code == 200:
+                return {
+                    "task_id": task_id,
+                    "task_name": task.name,
+                    "model_url": model_url,
+                    "result": response.json(),
+                    "status": "success"
+                }
+            else:
+                raise HTTPException(
+                    status_code=response.status_code,
+                    detail=f"Model request failed: {response.text}"
+                )
+                
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Cannot connect to model at {model_url}. Model may not be ready yet."
+        )
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="Model request timeout"
+        )
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Error calling model: {str(e)}"
+            )
+
+# 查询任务状态和端口信息
+@router.get("/status/{task_id}")
+async def get_task_status(
+    task_id: str,
+    task: Task = Depends(EnsureExist(Task, alias="task_id", column="id")),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """
+    查询任务状态和端口信息
+    """
+    return {
+        "task_id": task.id,
+        "task_name": task.name,
+        "status": task.task_status.value,
+        "container_id": task.container_id,
+        "assigned_ports": task.assigned_ports,
+        "port_mappings": [
+            {
+                "host_port": pm.host_port,
+                "container_port": pm.container_port,
+                "protocol": pm.protocol
+            } for pm in task.port_mappings
+        ],
+        "started_at": task.started_at.isoformat() if task.started_at else None,
+        "stopped_at": task.stopped_at.isoformat() if task.stopped_at else None,
+        "description": task.description,
+        "command": task.command
+    }
