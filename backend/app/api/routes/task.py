@@ -2,16 +2,18 @@
 import base64
 import asyncio
 import time
+import docker
+import httpx
 
-from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
+from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from app.utils import logger
-from fastapi import FastAPI, Path, Query, HTTPException, Body
+from fastapi import FastAPI, Path, Query, HTTPException, Body, Depends
 from pydantic import BaseModel
 from typing import Optional
 from sse_starlette import EventSourceResponse
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, JSONResponse
 
 
 from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, async_get_db_with_lock, AsyncSession, get_async_db
@@ -20,7 +22,7 @@ from app.core.type_alias import ResultE, unwrap_result, result_into_response, is
 from app.services.upload_service import process_folder_upload, file_service
 from app.services.task_service import task_service, container_output
 from app.models.docker_models import DockerImage
-from app.models.task_models import Task, TaskStatus, PortMapping, VolumeMappingUpdate, DeviceMapping
+from app.models.task_models import Task, TaskStatus, PortMapping, VolumeMappingUpdate, DeviceMapping, VolumeMapping
 from app.models.upload_models import UploadedFile
 from app.schemas.response_models import SseResponse, SseData, SseMessage, error_sse
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
@@ -159,7 +161,8 @@ async def start_task(
     user_name:      str = "zhangxueyou",
     task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
     BUCKET: MinioBucket = Depends(get_minio),
-    db: AsyncSession = Depends(get_async_db),
+    volume_mappings: list[VolumeMapping] = Body(...),
+    device_ids: list[str] = Body(...),
 ):
 
     async def stream_data():
@@ -172,7 +175,13 @@ async def start_task(
             if not real_task.runable():
                 yield error_sse(f"task {task.name} is {task.task_status}, not allowed to run!", task).model_dump_json()
                 return
-            async with task_service._build_run_arguments(BUCKET, db, real_task) as cmd:
+            async with task_service._build_run_arguments(
+                    BUCKET,
+                    db,
+                    real_task,
+                    device_ids=device_ids,
+                    volume_mappings=volume_mappings
+                ) as cmd:
                 initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
                 if not is_successful(initial_task._inner_value):
                     yield error_sse(str(initial_task.failure()), real_task).model_dump_json()
@@ -204,6 +213,8 @@ async def start_task(
 # 非阻塞启动任务（用于模型服务）
 @router.post("/start-async/")
 async def start_task_async(
+    volume_mappings: list[VolumeMapping] = Body(...),
+    device_ids: list[str] = Body(...),
     task_run_id: str = Body(...),
     task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
     BUCKET: MinioBucket = Depends(get_minio),
@@ -217,22 +228,21 @@ async def start_task_async(
         db, lock_task = db_task
         if not is_successful(lock_task):
             raise HTTPException(status_code=500, detail=f"Failed to lock task: {lock_task.failure()}")
-        
+
         real_task: Task = lock_task.unwrap()
         if not real_task.runable():
             raise HTTPException(
                 status_code=400, 
                 detail=f"Task {task.name} is {task.task_status}, not allowed to run!"
             )
-        
+
         # 启动任务但不等待完成
-        async with task_service._build_run_arguments(BUCKET, db, real_task) as cmd:
+        async with task_service._build_run_arguments(BUCKET, db, real_task, device_ids=device_ids, volume_mappings=volume_mappings) as cmd:
             initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
             if not is_successful(initial_task._inner_value):
                 raise HTTPException(status_code=500, detail=f"Failed to start task: {initial_task.failure()}")
-            
-            container = initial_task._inner_value.unwrap()
-            
+            container = unwrap_result(initial_task)._inner_value
+
             # 构建端口映射信息
             port_info = [
                 {
@@ -241,7 +251,7 @@ async def start_task_async(
                     "protocol": pm["protocol"]
                 } for pm in real_task.port_mappings
             ]
-            
+
             return {
                 "task_id": real_task.id,
                 "task_name": real_task.name,
@@ -296,29 +306,34 @@ async def stop_task(
 #     return {"message": f"Task with ID {task_id} has been deleted successfully."}
 
 # 模型推理代理API
-@router.post("/predict/{task_id}")
+@router.post("/predict")
 async def predict_with_model(
-    request_data: dict = Body(...),
-    task: Task = Depends(EnsureExist(Task, alias="task_id", column="id")),
+    url: str = Query(..., description="url to redirect"),
+    task_id: str = Query(..., description="task to connect"),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """
-    代理请求到运行中的模型
-    通过构造HTTP请求转发到容器的推理端口
-    """
     # 检查任务状态
+    task: Task = await future_result_into_response(FutureResultE.from_typecast(task_service.get(db, task_id)))
     if task.task_status != TaskStatus.RUNNING:
         raise HTTPException(
-            status_code=400, 
+            status_code=400,
             detail=f"Task {task.name} is not running (status: {task.task_status})"
         )
-    
+
     # 获取第一个可用的端口（假设模型运行在第一个端口上）
     first_port_mapping = task.port_mappings[0]
-    host_port = first_port_mapping.host_port
-    return redirectresponse(url=target_url, status_code=302)
+    host_port = first_port_mapping["host_port"]
 
-# 查询任务状态和端口信息
+    # 构造目标容器的 URL
+    target_url = f"http://192.168.1.98:{host_port}/{url}"
+    # if request.query_params:
+        # target_url += f"?{request.query_params}"
+
+    logger.info(f"Redirecting to: {target_url}")
+
+    # 返回重定向响应
+    return RedirectResponse(url=target_url, status_code=307)
+
 @router.post("/status")
 async def get_task_status(
     task_id: str = Body(...),

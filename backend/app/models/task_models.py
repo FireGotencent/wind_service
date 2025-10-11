@@ -19,7 +19,7 @@ class VolumeMappingUpdate(SQLModel):
     mode:           str = "rw"
 
 class VolumeMapping(SQLModel):
-    file_id:        str
+    local_path:        str
     container_path: str
     mode:           str = "rw"
 

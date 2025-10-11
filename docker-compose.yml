@@ -50,6 +50,7 @@ services:
     networks:
       - traefik-public
       - default
+      - runing_environment
     depends_on:
       db:
         condition: service_healthy
@@ -80,11 +81,13 @@ services:
 
   backend:
     # image: '${DOCKER_IMAGE_BACKEND?Variable not set}:${TAG-latest}'
+    container_name:  wind_service_backend
     image: wind_service-backend:latest
     restart: always
     networks:
       - traefik-public
       - default
+      - runing_environment
     depends_on:
       db:
         condition: service_healthy
@@ -195,3 +198,5 @@ networks:
   traefik-public:
     # Allow setting it to false for testing
     external: true
+  runing_environment:
+    name: wind_service_backend

@@ -34,3 +34,5 @@ class UploadedFolderResponse(BaseModel):
 
 class UploadedFolderDownload(UploadedFolderResponse):
     binary: str
+
+
