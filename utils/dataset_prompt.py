@@ -1,7 +1,7 @@
 from datasets import load_dataset
 from enum import Enum
 
-from wind_service.utils.docker_helper import MODEL_PATH, MODEL_SET, DATA_SET, DATA_PATH
+from wind_service.utils.docker_helper import DATA_SET
 
 # 本文件将数据集和prompt进行绑定，不同的数据集有不同的prompt模板
 
@@ -193,6 +193,3 @@ if __name__ == "__main__":
         SecurityTask.prompt_inject_defender.value
     )
     print(task_prompt.format(payload="负载", victim_response="对抗样本"))
-
-
-

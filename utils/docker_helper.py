@@ -6,6 +6,7 @@ from typing import List, Dict, Any, Optional
 # 本机的数据与模型存储
 ROOT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 RESOURCE_PATH = ROOT_PATH + "/resources"
+LOG_PATH = ROOT_PATH + "/wind_logs/logs"
 os.makedirs(RESOURCE_PATH, exist_ok=True)
 
 # 输入输出相关
@@ -172,7 +173,6 @@ def load_env_vars(keys: List[str] = None) -> Dict[str, Any]:
     from dotenv import load_dotenv, find_dotenv
 
     # 自动加载项目根目录的 .env 文件
-    print(RESOURCE_PATH + "/.env")
     dotenv_path = find_dotenv(RESOURCE_PATH + "/.env")
     if dotenv_path:
         load_dotenv(dotenv_path, override=False)

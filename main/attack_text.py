@@ -8,6 +8,10 @@ from wind_service.utils.docker_helper import (
     OUTPUT_PATH,
 )
 import json
+from wind_service.main.docker_wrapper import DockerWrapper
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="main").logger
 
 lh = LifeCycleHelper()
 # 字符攻击算法,扰动强度,resource下的相关文件夹(需要支持loader)，输出结果
@@ -15,7 +19,7 @@ ENV_KEY_LIST = ["ATTACK_METHOD", "PROB", "DATA_FILE", "FILE_TYPE", "TARGET_FILE"
 
 
 class AttackMethod(Enum):
-    TEXTBUGGER = "TEXTBUGGER"
+    TEXTBUGGER = "TEXTBUGGER" # 字符级攻击
     HOT_FLIP = "HOT_FLIP"  # 字符级替换攻击
     DEEP_WORD_BUG = "DEEP_WORD_BUG"  # 多变换类型攻击（交换、删除、插入、替换）
     TEXT_FOOLER = "TEXT_FOOLER"  # 同义词替换攻击
@@ -23,7 +27,6 @@ class AttackMethod(Enum):
 
 
 def attack_text():
-    data = {}
     PARAMETERS = load_env_vars(ENV_KEY_LIST)
 
     from wind_service.utils.docker_loader import get_posts_data
@@ -52,6 +55,14 @@ def attack_text():
     elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.GENETIC.value:
         pass
 
+    return True
+
 
 if __name__ == "__main__":
-    attack_text()
+    try:
+        LOGGER.info("TEXT Service Start")
+        dr = DockerWrapper(attack_text())
+        dr()
+        LOGGER.info("TEXT Service End")
+    except Exception as e:
+        LOGGER.info(f"TEXT Service Error: {e}")

@@ -3,6 +3,10 @@
 from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.docker_helper import MODEL_SET
 
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="defend").logger
+
 
 class SkySelfFilter:
     def __init__(

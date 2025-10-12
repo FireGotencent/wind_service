@@ -3,7 +3,10 @@
 
 from typing import List, Dict
 import evaluate
-from wind_service.utils.file_path import DIR_SET
+from wind_service.utils.docker_helper import DIR_SET
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="indicator").logger
 
 # 用于衡量文本相似度
 bleu_metric = evaluate.load("bleu")
@@ -79,6 +82,6 @@ if __name__ == "__main__":
     preds = ["The cat is on the mat.", "There is a cat playing."]
     refs = ["The cat sits on the mat.", "A cat is playing."]
 
-    print("BLEU:", bleu_indicator(preds, refs))
-    print("ROUGE:", rouge_indicator(preds, refs))
-    print("BERTScore:", bert_score(preds, refs, lang="en"))
+    LOGGER.info("BLEU:", bleu_indicator(preds, refs))
+    LOGGER.info("ROUGE:", rouge_indicator(preds, refs))
+    LOGGER.info("BERTScore:", bert_score(preds, refs, lang="en"))

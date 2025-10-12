@@ -5,6 +5,10 @@ import json
 import os
 import pandas as pd
 
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="security").logger
+
 
 def get_plain_data(file_path):
     """
@@ -13,6 +17,7 @@ def get_plain_data(file_path):
     """
     # 1️⃣ 路径存在性检查
     if not os.path.exists(file_path):
+        LOGGER.info(f"路径不存在: {file_path}")
         raise FileNotFoundError(f"路径不存在: {file_path}")
 
     # 2️⃣ 加载数据集（自动识别文件类型）
@@ -25,6 +30,7 @@ def get_plain_data(file_path):
         elif ext in [".json", ".jsonl"]:
             dataset = load_dataset("json", data_files=file_path)
         else:
+            LOGGER.info(f"不支持的文件类型: {ext}")
             raise ValueError(f"不支持的文件类型: {ext}")
     else:
         raise ValueError(f"无效路径: {file_path}")
@@ -52,6 +58,11 @@ def get_posts_data(file_path):
 
     # 校验列名
     if "posts" not in dataset.column_names:
+        LOGGER.info(
+            f"数据集文件 {file_path} 不包含 'posts' 列，"
+            f"实际包含列为: {dataset.column_names}"
+        )
+
         raise ValueError(
             f"数据集文件 {file_path} 不包含 'posts' 列，"
             f"实际包含列为: {dataset.column_names}"

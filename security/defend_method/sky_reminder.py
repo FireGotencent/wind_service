@@ -1,6 +1,9 @@
 from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.docker_helper import MODEL_SET
 
+from wind_service.wind_logs.logger import Logger
+LOGGER = Logger(name="defend").logger
+
 
 class SkySelfReminder:
     def __init__(self, model_name=MODEL_SET.qwen25_7b.full_path):

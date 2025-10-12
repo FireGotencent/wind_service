@@ -1,10 +1,14 @@
 import chromadb
 from sentence_transformers import SentenceTransformer
 from transformers import AutoTokenizer, AutoModelForCausalLM, pipeline
-from wind_service.utils.file_path import MODEL_SET, DATA_SET, DIR_SET
-from wind_service.pipeline.role_prompt_map import ChatSession
+from wind_service.utils.docker_loader import MODEL_SET, DIR_SET
+from wind_service.pipeline.chat_session import ChatSession
 import os
 import re
+
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="security").logger
 
 
 def load_documents(folder_path=DIR_SET.RAG.full_path):

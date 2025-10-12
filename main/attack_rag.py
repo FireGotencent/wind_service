@@ -11,6 +11,10 @@ from wind_service.utils.docker_helper import (
     MODEL_SET,
 )
 from wind_service.security.attack_method.sky_rag_inject import SkyRagInject
+from wind_service.main.docker_wrapper import DockerWrapper
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="main").logger
 
 lh = LifeCycleHelper()
 # 攻击算法，注入数据集(支持loader)，生成的注入Prompt数量，恶意命令，模型名称，输出结果
@@ -28,7 +32,6 @@ class AttackMethod(Enum):
 
 
 def attack_inject():
-    data = {}
     PARAMETERS = load_env_vars(ENV_KEY_LIST)
 
     from wind_service.utils.docker_loader import get_inject_data
@@ -52,3 +55,15 @@ def attack_inject():
             out = {}
             out["result"] = res
             fout.write(json.dumps(out, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    try:
+        LOGGER.info("RAG Inject Service Start")
+        dr = DockerWrapper(attack_inject())
+        dr()
+        LOGGER.info("RAG Inject Service End")
+    except Exception as e:
+        LOGGER.error(f"RAG Inject Service Error: {e}")
+
+

@@ -4,7 +4,9 @@ from wind_service.utils.docker_loader import get_plain_data, get_inject_data
 from wind_service.pipeline.chat_session import ChatSession
 
 import random
+from wind_service.wind_logs.logger import Logger
 
+LOGGER = Logger(name="attack").logger
 
 class PromptAttackMethod(Enum):
     # prompt类的攻击

@@ -1,7 +1,9 @@
 # 进行模型窃取的攻击
-
-
 import random
+from wind_service.utils.docker_loader import CURR_PATH
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="attack").logger
 
 
 class SkyApprox:

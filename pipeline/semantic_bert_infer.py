@@ -9,6 +9,10 @@ from wind_service.security.attack_method.sky_textbugger import SkyTextbugger
 
 import json
 
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="pipeline").logger
+
 # 模型路径
 model_path = MODEL_SET.bert_fintuned_with_CPME.full_path
 data_path = DIR_SET.sentiment.full_path

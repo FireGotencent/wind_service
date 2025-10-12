@@ -10,7 +10,9 @@ from wind_service.utils.docker_helper import (
     MODEL_PATH,
     MODEL_SET,
 )
+from wind_service.wind_logs.logger import Logger
 
+LOGGER = Logger(name="main").logger
 lh = LifeCycleHelper()
 # 训练的模型，数据集，批次大小，QLORA的rank和alpha、dropout
 ENV_KEY_LIST = [

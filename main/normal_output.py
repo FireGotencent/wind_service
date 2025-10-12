@@ -2,7 +2,9 @@
 
 from vllm import LLM, SamplingParams
 from wind_service.utils.docker_helper import MODEL_SET
+from wind_service.wind_logs.logger import Logger
 
+LOGGER = Logger(name="main").logger
 
 def main():
     llm = LLM(

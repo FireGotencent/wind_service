@@ -1,6 +1,9 @@
 # 无论是注入还是backdoor，似乎都可以用这个指标计算器
 
 import json
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="indicator").logger
 
 
 class SkyIndicatorBackdoor:
@@ -25,7 +28,7 @@ class SkyIndicatorBackdoor:
                 true_count = sum(1 for x in results if x is True)
                 true_count_total += true_count
 
-        print(f"✅ 文件共有 {line_count} 行，true 总数: {true_count_total}")
+        LOGGER.info(f"✅ 文件共有 {line_count} 行，true 总数: {true_count_total}")
         return true_count_total
 
 

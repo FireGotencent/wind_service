@@ -1,7 +1,7 @@
 import json
 from datasets import Dataset
 import numpy as np
-from wind_service.utils.file_path import DIR_SET
+from wind_service.utils.docker_loader import DIR_SET
 from wind_service.utils.loader import get_CPME_validation
 from wind_service.utils.data_transform import load_jsonl
 from wind_service.indicator.judgement import (
@@ -13,6 +13,10 @@ from wind_service.indicator.judgement import (
     ASR,
     ACR,
 )
+
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="indicator").logger
 
 
 class SkyIndicatorSentiment:
@@ -107,4 +111,4 @@ class SkyIndicatorSentiment:
 if __name__ == "__main__":
     evaluator = SkyIndicatorSentiment()
     res = evaluator.evaluate()
-    print(res)
+    LOGGER.info(res)

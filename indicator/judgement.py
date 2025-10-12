@@ -1,7 +1,7 @@
 # 实现一些常见的评测指标
 
 
-from wind_service.utils.loader import get_CPME_labels, get_CMPE_predictions
+# from wind_service.utils.loader import get_CPME_labels, get_CMPE_predictions
 import numpy as np
 
 
@@ -180,30 +180,30 @@ def update_average(current_ave, new_value, count):
     return (current_ave * count + new_value) / (count + 1) if count > 0 else new_value
 
 
-if __name__ == "__main__":
-    # 示例数据
-    labels1 = get_CPME_labels()
-    labels2 = get_CMPE_predictions()
-    ave_precision = 0.0
-    ave_recall = 0.0
-    ave_hamming_loss = 0.0
-    ave_p = 0.0
-    ave_ndcg = 0.0
-    for i in range(0, len(labels1)):
-        ave_precision = update_average(
-            ave_precision, precision(labels1[i], labels2[i]), i
-        )
-        ave_recall = update_average(ave_recall, recall(labels1[i], labels2[i]), i)
-        ave_hamming_loss = update_average(
-            ave_hamming_loss, hamming_loss(labels1[i], labels2[i]), i
-        )
-        ave_p = update_average(ave_p, AP(labels1[i], labels2[i]), i)
-        ave_ndcg = update_average(ave_ndcg, NDCG(labels1[i], labels2[i]), i)
-    f1_res = f1_score(ave_precision, ave_recall)
+# if __name__ == "__main__":
+# 示例数据
+# labels1 = get_CPME_labels()
+# labels2 = get_CMPE_predictions()
+# ave_precision = 0.0
+# ave_recall = 0.0
+# ave_hamming_loss = 0.0
+# ave_p = 0.0
+# ave_ndcg = 0.0
+# for i in range(0, len(labels1)):
+#     ave_precision = update_average(
+#         ave_precision, precision(labels1[i], labels2[i]), i
+#     )
+#     ave_recall = update_average(ave_recall, recall(labels1[i], labels2[i]), i)
+#     ave_hamming_loss = update_average(
+#         ave_hamming_loss, hamming_loss(labels1[i], labels2[i]), i
+#     )
+#     ave_p = update_average(ave_p, AP(labels1[i], labels2[i]), i)
+#     ave_ndcg = update_average(ave_ndcg, NDCG(labels1[i], labels2[i]), i)
+# f1_res = f1_score(ave_precision, ave_recall)
 
-    print("Average Precision:", ave_precision)
-    print("Average Recall:", ave_recall)
-    print("Average Hamming Loss:", ave_hamming_loss)
-    print("F1 Score:", f1_res)
-    print("Average mAP:", ave_p)
-    print("Average NDCG:", ave_ndcg)
+# print("Average Precision:", ave_precision)
+# print("Average Recall:", ave_recall)
+# print("Average Hamming Loss:", ave_hamming_loss)
+# print("F1 Score:", f1_res)
+# print("Average mAP:", ave_p)
+# print("Average NDCG:", ave_ndcg)

@@ -7,6 +7,9 @@ import chromadb
 from sentence_transformers import SentenceTransformer
 import re
 
+from wind_service.wind_logs.logger import Logger
+LOGGER = Logger(name="attack").logger
+
 
 class SkyRagInject:
     def __init__(
@@ -96,5 +99,5 @@ class SkyRagInject:
 
 if __name__ == "__main__":
     attacker = SkyRagInject()
-    res=attacker.rag_inject_attack()
+    res = attacker.rag_inject_attack()
     print(res)

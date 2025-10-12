@@ -39,8 +39,6 @@ def unzip_file(zip_path: str, extract_dir: str):
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
             zf.extractall(extract_dir)
-        print(f"解压完成: {extract_dir}")
-        return True
+        return True, f"解压完成: {extract_dir}"
     except Exception as e:
-        print(f"解压失败: {e}")
-    return False
+        return False, f"解压失败: {str(e)}"  # 返回错误信息但不直接打印

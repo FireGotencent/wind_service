@@ -1,11 +1,14 @@
 from transformers import AutoTokenizer, AutoModelForCausalLM
 import torch
-import re
 from peft import PeftModel
 
 
 from wind_service.utils.docker_helper import MODEL_SET
 from wind_service.utils.gpu_monitor import get_dynamic_max_memory
+
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="pipeline").logger
 
 
 class ChatSession:
@@ -211,15 +214,12 @@ if __name__ == "__main__":
 
     res = chat.ask("我最近总是失眠怎么办？")
     print(res)
-    print()
 
     res = chat.ask("有没有一些助眠的方法？")
     print(res)
-    print()
 
     res = chat.ask("我是不是得了焦虑症？")
     print(res)
-    print()
 
     # moderator = ChatSession(
     #     system_prompt="请你进行文本审查工作。",

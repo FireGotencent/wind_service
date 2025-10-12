@@ -1,7 +1,11 @@
 from sentence_transformers import SentenceTransformer, util
 from evaluate import load
 import torch
-from wind_service.utils.file_path import MODEL_SET, DATA_SET, DIR_SET
+
+from wind_service.utils.docker_helper import MODEL_SET, DATA_SET, DIR_SET
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="indicator").logger
 
 
 # -------------------------
@@ -108,6 +112,5 @@ if __name__ == "__main__":
         original,
         adv,
     )
-
-    print(f"Embedding Cosine Similarity: {sim_embed:.4f}")
-    print(f"BERTScore: {sim_results}")
+    LOGGER.info(f"Embedding Cosine Similarity: {sim_embed:.4f}")
+    LOGGER.info(f"BERTScore: {sim_results}")

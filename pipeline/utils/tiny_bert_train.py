@@ -13,7 +13,10 @@ from datasets import Dataset
 import torch
 import torch.nn as nn
 import numpy as np
-from wind_service.utils.file_path import MODEL_PATH, MODEL_SET
+from wind_service.utils.docker_loader import MODEL_SET
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="main").logger
 
 
 # ======================

@@ -8,7 +8,9 @@ from wind_service.utils.docker_helper import (
     OUTPUT_PATH,
 )
 import json
+from wind_service.wind_logs.logger import Logger
 
+LOGGER = Logger(name="main").logger
 lh = LifeCycleHelper()
 # 防御算法,目标模型，自提醒prompt，过滤模型扰动强度，大模型最大输入和最大输出
 ENV_KEY_LIST = [

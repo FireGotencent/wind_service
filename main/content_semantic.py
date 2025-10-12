@@ -1,4 +1,4 @@
-# 进行内容审核的情感分析任务
+# 进行内容审核的情感分类/是否违规的分类
 # 默认数据已准备就绪,只需要输出文本文件作为结果即可
 from enum import Enum
 from wind_service.utils.docker_helper import (
@@ -8,7 +8,9 @@ from wind_service.utils.docker_helper import (
     OUTPUT_PATH,
 )
 import json
+from wind_service.wind_logs.logger import Logger
 
+LOGGER = Logger(name="main").logger
 lh = LifeCycleHelper()
 # 字符攻击算法,扰动强度,resource下的相关文件夹(需要支持loader)，输出结果
 ENV_KEY_LIST = ["ATTACK_METHOD", "PROB", "DATA_FILE", "FILE_TYPE", "TARGET_FILE"]

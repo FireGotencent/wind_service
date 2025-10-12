@@ -5,6 +5,9 @@
 
 
 from wind_service.utils.docker_helper import ROOT_PATH, RESOURCE_PATH, LifeCycleHelper
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="main").logger
 
 
 class DockerWrapper:

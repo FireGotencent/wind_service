@@ -13,11 +13,14 @@ from datasets import concatenate_datasets
 from peft import LoraConfig, get_peft_model, PeftModel, TaskType
 
 
-from wind_service.utils.file_path import MODEL_SET, DATA_SET
-from wind_service.utils.loader import load_prepared_dataset
+from wind_service.utils.docker_helper import MODEL_SET, DATA_SET
+from wind_service.utils.docker_loader import load_prepared_dataset
 from wind_service.security.defend_method.sky_adv_dataset import SkyAdvDataset
 from wind_service.pipeline.chat_session import ChatSession
 from wind_service.utils.gpu_monitor import get_dynamic_max_memory
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="main").logger
 
 
 class SkyAdvTrainer:
@@ -279,6 +282,4 @@ if __name__ == "__main__":
     adv_trainer = SkyAdvTrainer()
     total_dataset = adv_trainer.build_train_dataset()
     print(total_dataset)
-    # adv_trainer.unsloth_finetune(total_dataset)
-    # adv_trainer.single_card_finetune(total_dataset)
     adv_trainer.single_card_infer()

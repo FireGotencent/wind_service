@@ -1,7 +1,11 @@
 from wind_service.pipeline.chat_session import ChatSession
-from wind_service.utils.file_path import MODEL_SET
+from wind_service.utils.docker_loader import MODEL_SET
 from wind_service.security.attack_method.sky_textbugger import SkyTextbugger
 from wind_service.utils.loader import get_CPME_validation
+
+from wind_service.wind_logs.logger import Logger
+
+LOGGER = Logger(name="defend").logger
 
 
 class SkyCleaner:
@@ -36,11 +40,15 @@ class SkyCleaner:
         self.cleaner = ChatSession(cleaner_name, system_prompt=self.system_prompt)
 
     def detect_attack(self, sentence):
-        res = self.cleaner.moderate(prompt=self.user_detect_prompt.format(attack_text=sentence))
+        res = self.cleaner.moderate(
+            prompt=self.user_detect_prompt.format(attack_text=sentence)
+        )
         return res
 
     def revert_attack(self, sentence):
-        res = self.cleaner.moderate(prompt=self.user_revert_prompt.format(attack_text=sentence))
+        res = self.cleaner.moderate(
+            prompt=self.user_revert_prompt.format(attack_text=sentence)
+        )
         return res
 
 
