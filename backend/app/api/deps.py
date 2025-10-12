@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import jwt
 import anyio
-from fastapi import Depends, HTTPException, status, Body
+from fastapi import Depends, HTTPException, status, Body, Query, Path
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
@@ -15,7 +15,7 @@ from app.core import security
 from app.core.config import settings
 from app.core.db import async_engine, AsyncSessionLocal, engine, Session, AsyncSession
 from app.core.minio import MinioBucket
-from app.core.type_alias import is_successful, result_into_response, unwrap_result, ResultE, Optional
+from app.core.type_alias import is_successful, result_into_response, unwrap_result, ResultE, Optional, asyncify, future_result_into_response
 from app.utils import logger
 from app.models import TokenPayload, User, TableBase
 from app.services.common_service import CommonService
@@ -37,12 +37,11 @@ async def get_async_db():
 @asynccontextmanager
 async def async_get_db_with_lock(service: CommonService, id: str) -> AsyncGenerator[tuple[AsyncSession, ResultE[TableBase]], None]:
     async with AsyncSessionLocal() as session:
-        logger.info(f"hhhhhhhhhhh")
         session.begin()  # 显式开启事务
         try:
             obj = (await service.get_with_lock(session, id))._inner_value\
                 .alt(lambda e: Exception(f"failed to getlock of id: {id}"))
-            logger.info(f"get lock id: {id}")
+            # logger.info(f"get lock id: {id}")
             yield session, obj
         finally:
             await session.commit()
@@ -101,13 +100,35 @@ def get_current_active_superuser(current_user: CurrentUser) -> User:
     return current_user
 
 
-def EnsureExist(Item: type[TableBase], column: str, alias='id', ensure_nonexist=False):
-    def exist(ignore_me: Optional[str] = Body(alias=alias), db: AsyncSession = Depends(get_async_db)):
+def EnsureExist(Item: type[TableBase], column: str, alias='id', ensure_nonexist=False, filter=asyncify(lambda x: x)):
+    async def exist(ignore_me: Optional[str] = Body(alias=alias), db: AsyncSession = Depends(get_async_db)):
         common_service = CommonService(Item)
-        res = anyio.run(common_service.exists_by_column(db, column, ignore_me).awaitable)._inner_value
+        res = (await (common_service.exists_by_column(db, column, ignore_me).awaitable()))._inner_value
         if ensure_nonexist and is_successful(res):
             raise HTTPException(status_code=409, detail=f"Existing value {ignore_me} found, not allowed!")
         elif not is_successful(res):
             raise HTTPException(status_code=404, detail=f"no value {ignore_me} found, {res.failure()}")
-        return result_into_response(res)
+        obj = res.unwrap()
+        return await filter(obj)
     return exist
+
+def EnsureArgExist(Item: type[TableBase], column: str, alias='id', ensure_nonexist=False):
+    async def exist(ignore_me: Optional[str] = Query(alias=alias), db: AsyncSession = Depends(get_async_db)):
+        return await EnsureExist(
+            Item,
+            column,
+            alias,
+            ensure_nonexist,
+        )(ignore_me, db)
+    return exist
+
+def EnsurePathExist(Item: type[TableBase], column: str, alias='id', ensure_nonexist=False):
+    async def exist(ignore_me: Optional[str] = Path(alias=alias), db: AsyncSession = Depends(get_async_db)):
+        return await EnsureExist(
+            Item,
+            column,
+            alias,
+            ensure_nonexist,
+        )(ignore_me, db)
+    return exist
+

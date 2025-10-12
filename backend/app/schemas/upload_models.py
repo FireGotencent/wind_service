@@ -20,7 +20,6 @@ class UploadedFolderBase(BaseModel):
 class UploadedFolderCreate(UploadedFolderBase):
     pass
 
-
 class UploadedFolderResponse(BaseModel):
     id: str
     updated_at: datetime
@@ -34,5 +33,3 @@ class UploadedFolderResponse(BaseModel):
 
 class UploadedFolderDownload(UploadedFolderResponse):
     binary: str
-
-

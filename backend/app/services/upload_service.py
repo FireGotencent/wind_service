@@ -7,21 +7,24 @@ import zipfile
 import tarfile
 import tempfile
 import aiofiles
+import asyncio
 import anyio
 
+from dataclasses import dataclass
+from pydantic import BaseModel
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Callable
-from fastapi import UploadFile, HTTPException, status, Depends
+from fastapi import UploadFile, HTTPException, status, Depends, Body
 from sqlalchemy.sql.operators import op
 from anyio.to_thread import run_sync
 
 from app.utils import logger, settings
 from app.models.upload_models import UploadedFile
-from app.api.deps import get_minio, MinioBucket, Bucket, AsyncSession
-from app.core.type_alias import ResultE, Success, safe, Failure, future, Any, IO, Optional, Future, ReaderFutureResultE, Reader
+from app.api.deps import get_minio, MinioBucket, Bucket, AsyncSession, get_async_db
+from app.core.type_alias import ResultE, Success, safe, Failure, future, Any, IO, Optional, Future, ReaderFutureResultE, Reader, Fold, IOResultE
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
 from app.core.minio      import TempMinioFile, MinioBucket
 
@@ -568,3 +571,32 @@ def uploadfile_as_temp_handle(upload_file: UploadFile, chunk_size=8192):
         temp.write(upload_file.file.read())
         temp.seek(0)
         yield temp
+
+
+@dataclass
+class FileVolumeMapping:
+    file: AvaiableFile
+    container_path: str
+    mode:           str = "rw"
+
+
+class FileVolumeMappingArg(BaseModel):
+    file_id: str
+    container_path: str
+    mode:           str = "rw"
+
+async def archive_file_mapping(
+    db: AsyncSession = Depends(get_async_db),
+    volume_mappings: list[FileVolumeMappingArg] = Body(...),
+) -> list[FileVolumeMapping]:
+    files = result_into_response(
+            (await file_service.get_multi(db, [mapping.file_id for mapping in volume_mappings]).awaitable())._inner_value
+        )
+    return [
+        FileVolumeMapping(
+            file=unwrap_result(AvaiableFile.construct_from_db(file)),
+            container_path=mapping.container_path,
+            mode=mapping.mode,
+        )
+        for file, mapping in zip(files, volume_mappings)
+    ]

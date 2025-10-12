@@ -13,8 +13,8 @@ class TaskStatus(str, Enum):
    FAILED    = "failed"
    Created   = "created"
 
-class VolumeMappingUpdate(SQLModel):
-    file_id:        str
+class FileVolumeMapping(SQLModel):
+    file_id: str
     container_path: str
     mode:           str = "rw"
 
@@ -25,7 +25,7 @@ class VolumeMapping(SQLModel):
 
 
 class PortMapping(SQLModel):
-    host_port: int = Field(..., ge=1024, le=65535)
+    host_port:      int = Field(..., ge=1024, le=65535)
     container_port: int = Field(..., ge=1024, le=65535)
     protocol:       str = "tcp"
 
@@ -43,13 +43,31 @@ class DeviceMapping(SQLModel):
     container_device: str
     permissions:      str = "rwm"
 
+class TaskConfigUpdate(SQLModel):
+    # Volume mappings
+    volume_mappings: Optional[list[VolumeMapping]] = None
+    # Port mappings
+    port_mappings: Optional[list[PortMapping]] = None
+    # Device mappings
+    device_mappings: Optional[list[DeviceMapping]] = None
+    # Environment variables
+    environment_variables: Optional[dict[str, str]] = None
+    # Resource limits
+    mem_limit: Optional[str] = None
+    cpu_shares: Optional[int] = None
+    gpu_enabled: Optional[bool] = None
+    # Command
+    command: Optional[list[str]] = None
+    # Description
+    description: Optional[str] = None
+
+
 # 合并 Task 和 Container 的表
 class Task(TableBase, table=True):
     __tablename__ = 'task'
 
     image_id:           str                = Field(unique=False, index=True, nullable=False)
     name:               str                = Field(unique=True, index=True, nullable=False)
-    resource_config_id: str                = Field(index=True, nullable=False)
     description:        str                = Field(nullable=False)
     task_status:        TaskStatus         = Field(default=TaskStatus.Created)
     command:            list[str]          = Field(default=[], sa_column=Column(JSON))
@@ -67,9 +85,6 @@ class Task(TableBase, table=True):
     mem_limit: Optional[str] = None
     cpu_shares: Optional[int] = None
     gpu_enabled: Optional[bool] = None
-
-    def runable(self):
-        return (self.task_status != TaskStatus.RUNNING or self.task_status != TaskStatus.PENDING)
 
     def stopable(self):
         return self.task_status == TaskStatus.RUNNING

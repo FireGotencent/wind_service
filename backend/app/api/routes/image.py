@@ -53,7 +53,7 @@ async def get_images(
     """
     获取所有已上传的文件夹信息
     """
-    return await future_result_into_response(image_service.get_multi(db, skip=skip, limit=limit))
+    return await future_result_into_response(image_service.get_page(db, skip=skip, limit=limit))
 
 @router.post("/fs/list", status_code=status.HTTP_200_OK)
 async def list_image_fs(

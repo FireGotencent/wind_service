@@ -59,7 +59,7 @@ async def get_uploaded_folders(
     """
     获取所有已上传的文件夹信息
     """
-    return await future_result_into_response(file_service.get_multi(db, skip=skip, limit=limit))
+    return await future_result_into_response(file_service.get_page(db, skip=skip, limit=limit))
 
 @router.get("/uploaded-folders/{folder_id}")
 async def get_uploaded_folder(

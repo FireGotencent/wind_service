@@ -66,7 +66,47 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
             return Failure(Exception(f"failed to get by id: {e}"))
 
     @future
-    async def get_multi(
+    async def get_multi(self, db: SQLAlchemyAsyncSession, ids: list[str], ignore_missing_obj: bool = True) -> ResultE[list[ModelType]]:
+        """
+        根据ID列表一次性获取多个记录，并按照输入ID的顺序返回。
+
+        :param db: 异步数据库会话
+        :param ids: 记录ID列表
+        :return: 数据库对象列表或错误信息
+        """
+        try:
+            if not ids:
+                return Success([])
+
+            result = await db.execute(
+                select(self.model).filter(self.model.id.in_(ids))
+            )
+            objects = result.scalars().all()
+
+            # 创建ID到对象的映射
+            id_to_obj = {obj.id: obj for obj in objects}
+
+            # 按照输入ID的顺序构建结果列表
+            ordered_objects = []
+            missing_ids = []
+
+            for id in ids:
+                if id in id_to_obj:
+                    ordered_objects.append(id_to_obj[id])
+                else:
+                    missing_ids.append(id)
+
+            logger.info(f"{ordered_objects = } {missing_ids = }")
+            if (not ignore_missing_obj) and missing_ids:
+                return Failure(Exception(f"未找到ID为 {missing_ids} 的记录"))
+
+            return Success(ordered_objects)
+
+        except Exception as e:
+            return Failure(Exception(f"获取多个对象时发生错误: {e}"))
+
+    @future
+    async def get_page(
         self, db: SQLAlchemyAsyncSession, *, skip: int = 0, limit: int = 100
     ) -> ResultE[Sequence[ModelType]]:
         """
@@ -83,7 +123,7 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
             objs = result.scalars().all()
             return Success(objs)
         except Exception as e:
-            return Failure(Exception(f"failed to get_multi: {e}"))
+            return Failure(Exception(f"failed to get_page: {e}"))
 
     @future
     async def update(
@@ -143,7 +183,6 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         :return: 是否存在匹配的记录（True/False）或错误信息
         """
         try:
-            logger.info(f"{column_name = }{value = }")
             column = getattr(self.model, column_name, None)
             if column is None:
                 return Failure(Exception(f"Column {column_name} not found in model {self.model}"))
