@@ -23,7 +23,6 @@ from app.services.task_service import task_service, container_output, assert_run
 from app.models.docker_models import DockerImage
 from app.models.task_models import Task, TaskStatus, PortMapping, VolumeMapping, DeviceMapping, TaskConfigUpdate, FileVolumeMapping
 from app.models.upload_models import UploadedFile
-from app.schemas.response_models import SseResponse, SseData, SseMessage, error_sse
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
 from app.schemas.error_models import NotExistence
 
@@ -130,45 +129,19 @@ async def start_task(
     BUCKET: MinioBucket = Depends(get_minio),
     volume_mappings: Optional[list[FileVolumeMapping]] = Depends(archive_file_mapping),
 ):
-    async def stream_data():
+    async def stream():
         async with async_get_db_with_lock(task_service, task.id) as db_task:
             db, lock_task = db_task
-            if not is_successful(lock_task):
-                yield error_sse(str(lock_task.failure()), task).model_dump_json()
-                return
-            real_task: Task = lock_task.unwrap()
-            initial_task = await task_service.start_task(
-                    db,
-                    real_task,
-                    device_ids=device_ids,
-                    volume_mappings=volume_mappings
-            ).awaitable()
-            if not is_successful(initial_task._inner_value):
-                yield error_sse(str(initial_task.failure()), real_task).model_dump_json()
-                return
-
-            container = initial_task._inner_value.unwrap()
-            async for d in container_output(container):
-                yield SseMessage(
-                    data=SseResponse(
-                        resp_code=200,
-                        resp_msg="响应成功",
-                        data=SseData(
-                            **d,
-                            task_run_id=task.id,
-                            task_name=task.name,
-                            task_type="once",
-                            user_name="user",
-                        )
-                    )
-                ).model_dump_json()
-                await asyncio.sleep(0)
-            # COMPLETED
-            if not is_successful(res := (await task_service.set_task_status(db, real_task, TaskStatus.COMPLETED))._inner_value):
-                yield error_sse(str(res.failure()), task).model_dump_json()
-                return
-
-    return EventSourceResponse(stream_data(), headers={"Content-Type": "text/event-stream"})
+            real_task: Task = result_into_response(lock_task)
+            x = await future_result_into_response(
+                task_service.start_task_sse(db, real_task, volume_mappings=volume_mappings)
+            )
+            async for sse_data in x:
+                yield sse_data
+    return EventSourceResponse(
+        stream(),
+        headers={"Content-Type": "text/event-stream"}
+    )
 
 @router.get("", response_model=list[Task])
 async def get_tasks(

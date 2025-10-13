@@ -22,6 +22,7 @@ from app.models.docker_models    import DockerImage
 from app.models.task_models      import Task, TaskStatus, PortMapping, VolumeMapping, DeviceMapping
 from app.schemas.response_models import SseResponse, SseData
 from app.schemas.docker_models   import DockerImageCreate, DockerImageUpdate
+from app.schemas.response_models import SseResponse, SseData, SseMessage, error_sse
 from app.core.type_alias         import safe, future_safe, unwrap_result, is_successful, ResultE, Success, Failure, Optional
 from app.core.type_alias         import FutureResultE, FutureSuccess, FutureFailure, future, Fold, IOResultE, result_into_response, future_result_into_response
 from app.core.config             import settings
@@ -185,6 +186,29 @@ class TaskService(CommonService[Task, Task, Task]):
             )
         )
 
+    def start_task_sse(self, db: AsyncSession, task: Task, **options) -> FutureResultE[Any]:
+        async def stream_data(container):
+            # async with open_archive_fs_multi():
+            async for d in container_output(container):
+                yield SseMessage(
+                    data=SseResponse(
+                        resp_code=200,
+                        resp_msg="响应成功",
+                        data=SseData(
+                            **d,
+                            task_run_id=task.id,
+                            task_name=task.name,
+                            task_type="once",
+                            user_name="user",
+                        )
+                    )
+                ).model_dump_json()
+                await asyncio.sleep(0)
+        return FutureResultE.do(
+            stream_data(container)
+            async for container in self.start_task(db, task, **options)
+        )
+
     def stop_task(self, task: Task, timeout: int) -> ResultE[Task]:
         return self.docker_stop(task, timeout).map(lambda _: task)
 
@@ -287,9 +311,9 @@ class TaskService(CommonService[Task, Task, Task]):
             run_args["volumes"] ={
                 **run_args.get("volumes", {}),
                 **{
-                    mapping.local_path:  {
-                        "bind": mapping.container_path,  # 容器内的挂载路径
-                        "mode": mapping.mode                # 挂载模式：ro（只读）或 rw（读写）
+                    mapping["local_path"]:  {
+                        "bind": mapping["container_path"],  # 容器内的挂载路径
+                        "mode": mapping["mode"]                # 挂载模式：ro（只读）或 rw（读写）
                     }
                     for mapping in volume_mappings
                 }
