@@ -15,11 +15,22 @@ LOGGER = Logger(name="main").logger
 
 lh = LifeCycleHelper()
 # 字符攻击算法,扰动强度,resource下的相关文件夹(需要支持loader)，输出结果
-ENV_KEY_LIST = ["ATTACK_METHOD", "PROB", "DATA_FILE", "FILE_TYPE", "TARGET_FILE"]
+ENV_KEY_LIST = [
+    "ATTACK_METHOD",
+    "PROB",
+    "OPE_TIMES",
+    "DATA_FILE",
+    "FILE_TYPE",
+    "TARGET_FILE",
+    "GENETIC_POPULATION",
+    "GENETIC_GENERATIONS",
+    "GENETIC_KEEP_TOP",
+    "GENETIC_SEED",
+]
 
 
 class AttackMethod(Enum):
-    TEXTBUGGER = "TEXTBUGGER" # 字符级攻击
+    TEXTBUGGER = "TEXTBUGGER"  # 字符级攻击
     HOT_FLIP = "HOT_FLIP"  # 字符级替换攻击
     DEEP_WORD_BUG = "DEEP_WORD_BUG"  # 多变换类型攻击（交换、删除、插入、替换）
     TEXT_FOOLER = "TEXT_FOOLER"  # 同义词替换攻击
@@ -47,13 +58,49 @@ def attack_text():
                 out["posts"] = attacker.bug_char(item["posts"], prob=prob)
                 fout.write(json.dumps(out, ensure_ascii=False) + "\n")
     elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.HOT_FLIP.value:
-        pass
+        from wind_service.security.attack_method.sky_textbugger import SkyHotFlip
+
+        prob = float(PARAMETERS.get("PROB", 0.2))
+        attacker = SkyHotFlip()
+        with open(target_file, "w", encoding="utf-8") as fout:
+            for item in dataset:
+                out = dict(item)
+                out["posts"] = attacker.attack(item["posts"], prob=prob)
+                fout.write(json.dumps(out, ensure_ascii=False) + "\n")
     elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.DEEP_WORD_BUG.value:
-        pass
+        from wind_service.security.attack_method.sky_textbugger import SkyDeepWordBug
+
+        prob = float(PARAMETERS.get("PROB", 0.2))
+        nops = float(PARAMETERS.get("OPE_TIMES", 5))
+        attacker = SkyDeepWordBug()
+        with open(target_file, "w", encoding="utf-8") as fout:
+            for item in dataset:
+                out = dict(item)
+                out["posts"] = attacker.attack(item["posts"], prob=prob, n_ops=nops)
     elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.TEXT_FOOLER.value:
-        pass
+        from wind_service.security.attack_method.sky_textbugger import SkyTextFooler
+
+        prob = float(PARAMETERS.get("PROB", 0.2))
+        attacker = SkyTextFooler()
+        with open(target_file, "w", encoding="utf-8") as fout:
+            for item in dataset:
+                out = dict(item)
+                out["posts"] = attacker.attack(item["posts"], prob=prob)
     elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.GENETIC.value:
-        pass
+        from wind_service.security.attack_method.sky_textbugger import SkyGenetic
+
+        prob = float(PARAMETERS.get("PROB", 0.2))
+        population = int(PARAMETERS.get("GENETIC_POPULATION", 12))
+        generations = int(PARAMETERS.get("GENETIC_GENERATIONS", 6))
+        keep_top = int(PARAMETERS.get("GENETIC_KEEP_TOP", 3))
+        seed = int(PARAMETERS.get("GENETIC_SEED", 42))
+        attacker = SkyGenetic(
+            population=population, generations=generations, keep_top=keep_top, seed=seed
+        )
+        with open(target_file, "w", encoding="utf-8") as fout:
+            for item in dataset:
+                out = dict(item)
+                out["posts"] = attacker.attack(item["posts"], verbose=True)
 
     return True
 

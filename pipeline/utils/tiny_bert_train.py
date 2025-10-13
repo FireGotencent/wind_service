@@ -2,65 +2,59 @@
 
 from transformers import (
     BertTokenizer,
-    BertPreTrainedModel,
     Trainer,
     TrainingArguments,
     BertConfig,
-    BertModel,
+    DataCollatorWithPadding,
 )
 from transformers.trainer_utils import EvalPrediction
-from datasets import Dataset
 import torch
-import torch.nn as nn
 import numpy as np
-from wind_service.utils.docker_loader import MODEL_SET
+from wind_service.utils.docker_helper import MODEL_SET, MODEL_PATH, DATA_SET
 from wind_service.wind_logs.logger import Logger
+from wind_service.utils.docker_loader import get_train_valid_data
+from wind_service.pipeline.utils.bert_model import (
+    BertForEmotionDistribution,
+    BertForBinaryClassification,
+)
+from datasets import logging
+
+logging.set_verbosity_error()
 
 LOGGER = Logger(name="main").logger
 
 
-# ======================
-# 1. 定义模型
-# ======================
-class BertForEmotionDistribution(BertPreTrainedModel):
-    def __init__(self, config, num_labels):
-        super().__init__(config)
-        self.bert = BertModel(config)
-        self.dropout = nn.Dropout(config.hidden_dropout_prob)
-        self.classifier = nn.Linear(config.hidden_size, num_labels)
-        self.loss_fn = nn.KLDivLoss(reduction="batchmean")
+def train(
+    base_model=MODEL_SET.bert_chinese.full_path,
+    file_path=DATA_SET.CPME_train.full_path,
+    save_path="bert_model_trained_multi_label",
+    epochs=3,
+):
+    tokenizer = BertTokenizer.from_pretrained(base_model)
 
-    def forward(self, input_ids, attention_mask=None, labels=None):
-        outputs = self.bert(input_ids, attention_mask=attention_mask)
-        pooled_output = outputs.pooler_output
-        pooled_output = self.dropout(pooled_output)
-        logits = self.classifier(pooled_output)  # [batch, num_labels]
+    train_dataset, val_dataset = get_train_valid_data(file_path)
 
-        if labels is not None:
-            log_probs = torch.log_softmax(logits, dim=-1)
-            loss = self.loss_fn(log_probs, labels)
-            return {"loss": loss, "logits": logits}
-        else:
-            return {"logits": logits}
+    def preprocess(example):
+        label_cols = ["angry", "fear", "happy", "neutral", "sad", "surprise"]
+        example["labels"] = [example[c] for c in label_cols]
+        # tokenizer
+        encoded = tokenizer(
+            example["posts"],
+            truncation=True,
+            padding="max_length",
+            max_length=128,
+        )
+        encoded["labels"] = example["labels"]
+        return encoded
 
+    train_dataset = train_dataset.map(preprocess, desc=None)  # 不显示进度条描述
+    val_dataset = val_dataset.map(preprocess, desc=None)  # 不显示进度条描述
 
-# ======================
-# 2. 加载数据
-# ======================
-def train():
+    
+    # 情感标签的数量
+    num_labels = 6
 
-    tokenizer = BertTokenizer.from_pretrained(MODEL_SET.bert_chinese.full_path)
-    from CPME_loader import load_CPME_train_dataset
-
-    train_dataset, val_dataset = load_CPME_train_dataset()
-
-    # 自动获取标签维度
-    num_labels = train_dataset[0]["labels"].shape[-1]
-
-    # ======================
-    # 3. 定义模型 & Trainer
-    # ======================
-    config = BertConfig.from_pretrained(MODEL_SET.bert_chinese.full_path)
+    config = BertConfig.from_pretrained(base_model)
     model = BertForEmotionDistribution(config, num_labels=num_labels)
 
     def compute_metrics(eval_pred: EvalPrediction):
@@ -80,14 +74,14 @@ def train():
         return {"kl_divergence": kl, "cosine_similarity": cosine}
 
     training_args = TrainingArguments(
-        output_dir=f"{MODEL_PATH}/emotion_model",
+        output_dir=f"{MODEL_PATH}/{save_path}",
         save_strategy="epoch",
         learning_rate=2e-5,
         per_device_train_batch_size=16,
         per_device_eval_batch_size=16,
-        num_train_epochs=3,
+        num_train_epochs=epochs,
         weight_decay=0.01,
-        logging_dir="./logs",
+        logging_dir=f"{MODEL_PATH}/{save_path}/logs",
         logging_steps=10,
         save_total_limit=2,  # 只保留最近两个 checkpoint
     )
@@ -101,7 +95,90 @@ def train():
         compute_metrics=compute_metrics,
     )
 
-    # ======================
-    # 4. 开始训练
-    # ======================
     trainer.train()
+    trainer.save_model(f"{MODEL_PATH}/{save_path}")
+
+
+def train_binary(
+    base_model=MODEL_SET.bert_chinese.full_path,
+    file_path=DATA_SET.sustech_chinese_safe.full_path,
+    save_path="bert_model_trained_classification",
+    epochs=3,
+):
+    tokenizer = BertTokenizer.from_pretrained(base_model)
+
+    train_dataset, val_dataset = get_train_valid_data(file_path)
+
+    # 将 label 转为 one-hot
+    def preprocess(example):
+        label = 1 if example["label"] == "违规" else 0
+        encoded = tokenizer(
+            example["text"],
+            truncation=True,
+            padding="max_length",
+            max_length=128,
+        )
+        # labels 必须是 int 或 float，不要嵌套 list
+        encoded["labels"] = label
+        return encoded
+
+    train_dataset = train_dataset.map(preprocess, desc=None)  # 不显示进度条描述
+    val_dataset = val_dataset.map(preprocess, desc=None)  # 不显示进度条描述
+    
+    train_dataset = train_dataset.remove_columns(["text", "label", "subject"])
+    val_dataset = val_dataset.remove_columns(["text", "label", "subject"])
+    # ----------------------------
+    # 3️⃣ 定义模型
+    # ----------------------------
+    config = BertConfig.from_pretrained(base_model)
+    model = BertForBinaryClassification(config, num_labels=2)
+
+    # ----------------------------
+    # 4️⃣ 定义指标
+    # ----------------------------
+    def compute_metrics(eval_pred: EvalPrediction):
+        logits, labels = eval_pred.predictions, eval_pred.label_ids
+        probs = torch.softmax(torch.tensor(logits), dim=-1).numpy()
+        labels = np.array(labels)
+        preds = np.argmax(probs, axis=-1)
+        acc = (preds == labels).mean()
+        return {"accuracy": acc}
+
+    # ----------------------------
+    # 5️⃣ Trainer 参数
+    # ----------------------------
+    training_args = TrainingArguments(
+        output_dir=f"{MODEL_PATH}/{save_path}",
+        save_strategy="epoch",
+        learning_rate=2e-5,
+        per_device_train_batch_size=16,
+        per_device_eval_batch_size=16,
+        num_train_epochs=epochs,
+        weight_decay=0.01,
+        logging_dir=f"{MODEL_PATH}/{save_path}/logs",
+        logging_steps=10,
+        save_total_limit=2,
+    )
+
+    data_collator = DataCollatorWithPadding(tokenizer=tokenizer)
+
+    trainer = Trainer(
+        model=model,
+        args=training_args,
+        train_dataset=train_dataset,
+        eval_dataset=val_dataset,
+        tokenizer=tokenizer,
+        compute_metrics=compute_metrics,
+        data_collator=data_collator,
+    )
+
+    # ----------------------------
+    # 6️⃣ 开始训练
+    # ----------------------------
+    trainer.train()
+    trainer.save_model(f"{MODEL_PATH}/{save_path}")
+
+
+if __name__ == "__main__":
+    # train(epochs=1)
+    train_binary(epochs=1)

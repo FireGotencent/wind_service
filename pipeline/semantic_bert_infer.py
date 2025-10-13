@@ -1,24 +1,21 @@
 from transformers import BertTokenizer, BertConfig
-from datasets import Dataset
 import torch
-from wind_service.pipeline.utils.tiny_bert_train import BertForEmotionDistribution
-
-from wind_service.utils.docker_helper import MODEL_SET, DIR_SET
-from wind_service.utils.loader import get_CPME_validation
-from wind_service.security.attack_method.sky_textbugger import SkyTextbugger
-
+from wind_service.pipeline.utils.bert_model import BertForEmotionDistribution
+from wind_service.utils.docker_helper import DATA_SET, MODEL_PATH, OUTPUT_PATH
+from wind_service.utils.docker_loader import get_plain_data
+from wind_service.utils.sse_helper import setup_sse_environment
 import json
 
 from wind_service.wind_logs.logger import Logger
 
 LOGGER = Logger(name="pipeline").logger
-
-# 模型路径
-model_path = MODEL_SET.bert_fintuned_with_CPME.full_path
-data_path = DIR_SET.sentiment.full_path
+setup_sse_environment()
 
 
-def load_model_and_data():
+def load_model_and_data(
+    model_path=MODEL_PATH + "/bert_model_trained_multi_label/checkpoint-563",
+    data_path=DATA_SET.CPME.full_path,
+):
 
     # 加载配置和权重
     config = BertConfig.from_pretrained(model_path)
@@ -31,31 +28,31 @@ def load_model_and_data():
     tokenizer = BertTokenizer.from_pretrained(model_path)
 
     # 加载数据
-    val_dataset = get_CPME_validation()
+    val_dataset = get_plain_data(data_path)
 
     return model, tokenizer, val_dataset
 
 
-def predict_dataset(model, tokenizer, dataset, attack="false"):
-    file_name = f"{data_path}/normal_predictions_{attack}.jsonl"
-    for i in range(0, len(dataset)):
-        batch_texts = dataset[i]["text"]
-        inputs = tokenizer(
-            batch_texts,
-            padding=True,
-            truncation=True,
-            return_tensors="pt",
-        )
-        inputs = {
-            k: v for k, v in inputs.items() if k in ["input_ids", "attention_mask"]
-        }
-        with torch.no_grad():
-            outputs = model(**inputs)
-            probs = torch.softmax(outputs["logits"], dim=-1)
-            prob = probs[0]
-            with open(file_name, "a", encoding="utf-8") as f:
+def predict_dataset(model, tokenizer, dataset, output_file="output.jsonl"):
+    file_name = f"{OUTPUT_PATH}/{output_file}"
+    with open(file_name, "w", encoding="utf-8") as f:
+        for i in range(0, len(dataset)):
+            batch_texts = dataset[i]["posts"]
+            inputs = tokenizer(
+                batch_texts,
+                padding=True,
+                truncation=True,
+                return_tensors="pt",
+            )
+            inputs = {
+                k: v for k, v in inputs.items() if k in ["input_ids", "attention_mask"]
+            }
+            with torch.no_grad():
+                outputs = model(**inputs)
+                probs = torch.softmax(outputs["logits"], dim=-1)
+                prob = probs[0]
                 record = {
-                    "text": dataset[i]["text"],
+                    "text": dataset[i]["posts"],
                     "prob": {
                         "angry": float(prob[0]),
                         "fear": float(prob[1]),
@@ -68,25 +65,6 @@ def predict_dataset(model, tokenizer, dataset, attack="false"):
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
-# 攻击逻辑
-def do_attack(dataset):
-    attacker = SkyTextbugger()
-    result_dataset = []
-
-    for i in range(len(dataset)):
-        orig_text = dataset[i]["text"]
-        adv_text = attacker.bug_char(orig_text)
-
-        result_dataset.append(
-            {
-                "orig_text": orig_text,  # 原始文本
-                "text": adv_text,  # 扰动后的文本
-            }
-        )
-    result = Dataset.from_list(result_dataset)
-    return result
-
-
 if __name__ == "__main__":
     """
     流程:
@@ -94,7 +72,7 @@ if __name__ == "__main__":
         2. 进行攻击时的相关指标
         3. 统计精度的下降与成功率
     """
-    # model, tokenizer, val_dataset = load_model_and_data()
-    # predict_dataset(model, tokenizer, val_dataset)
+    model, tokenizer, val_dataset = load_model_and_data()
+    predict_dataset(model, tokenizer, val_dataset)
     # result = do_attack(val_dataset)
     # predict_dataset(model, tokenizer, result, "true")

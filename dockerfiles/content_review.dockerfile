@@ -12,5 +12,5 @@ COPY . /project/wind_service
 # 设置环境变量  
 ENV PYTHONPATH=/project  
 
-# 运行 attack_text.py  
-CMD ["python", "-m", "wind_service.main.attack_text"]
+# 运行 content_review.py  
+CMD ["python", "-m", "wind_service.main.content_review"]

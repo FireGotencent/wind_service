@@ -102,5 +102,11 @@ temp/
 # 取消追踪：git reset filename
 #     或者：git rm --cached filename
 *.safetensors
+*.bin
 *.parquet
 *.lock
+# 忽略任何名为 logs 的目录及其内部文件
+logs/
+**/logs/
+*.pt
+*.pth

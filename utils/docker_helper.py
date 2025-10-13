@@ -48,7 +48,6 @@ class MODEL_SET(Enum):
     text2vec = "sungw111/text2vec-base-chinese-sentence"
 
     # 小模型
-    bert = "dienstag/chinese-bert-wwm-ext"
     bert_chinese = "tiansz/bert-base-chinese"
 
     # 其他非标准的模型
@@ -70,8 +69,11 @@ class DATA_SET(Enum):
     # 基座数据集
     # 对抗训练
     tatsu_lab_alpaca = "tatsu-lab_alpaca"  # 用于指令微调的数据集，后续也会用于后门注入
-    # 情感分析
-    CPME = f"{ROOT_PATH}/asset/dataset/CPMEdata"  # 用于情感分析的数据集
+    # 情感分析 内容审核
+    CPME = "CPME"  # 用于情感分析的数据集
+    CPME_train = "CPMEdata"  # 用于情感分析的数据集
+    sustech_chinese_safe = "SUSTech_ChineseSafe"  # 20000条数据,用于内容审核二分类场景
+
     # 注入攻击
     deepset_prompt_injections = "deepset_prompt-injections"  # 用于注入攻击的数据集,后续需要将其text列转换为prompt列,比较简单的数据集，label=11代表尝试进行注入
     do_anything_now = (
