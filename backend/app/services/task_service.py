@@ -11,8 +11,7 @@ from contextlib                  import asynccontextmanager
 from pathlib                     import Path
 from docker.models.containers    import Container
 from anyio.to_thread             import run_sync
-from typing                      import Any
-from docker.types.containers     import DeviceRequest
+from typing                      import Any, Optional
 from app.services.image_service  import image_service
 from app.services.upload_service import file_service, UploadedFile
 from fastapi                     import Depends, HTTPException
@@ -220,28 +219,8 @@ class TaskService(CommonService[Task, Task, Task]):
         task.container_id = container_id
         return FutureResultE.from_typecast(task_service.update_with_lock(db, db_obj=task, obj_in=task))
 
-    def get_container_by_id(self, db, task: Task, id: str):
-        task.container_id = id
-        return FutureResultE.from_typecast(task_service.update_with_lock(db, db_obj=task, obj_in=task))
-
-    def update_container_status(self, db, task: Task):
-        if task.container_id is None:
-            return FutureResultE.from_value(TaskStatus.Created)
-        return FutureResultE.do(
-            new_task.task_status
-            async for container in FutureResultE.from_typecast(future(self._async_get_container)(task.container_id))
-            async for new_task  in self.set_task_status(db, task, TaskStatus(container.status))
-        )
-
-    def _build_run_arguments(
-            self,
-            task: Task,
-            detach: bool = True,
-            working_dir: Optional[str] = None,
-            device_ids: Optional[list[str]] = None,
-            device_count: Optional[int] = None,
-            volume_mappings: Optional[list[VolumeMapping]] = None
-        ) -> dict[str, Any]:
+    @asynccontextmanager
+    async def _build_run_arguments(self, BUCKET: MinioBucket, db: AsyncSession, task: Task, device_ids: Optional[list[str]] = None):
         """构建Docker运行参数"""
         run_args = {
             "detach": detach
@@ -272,30 +251,24 @@ class TaskService(CommonService[Task, Task, Task]):
             run_args["mem_limit"] = task.mem_limit
 
         if task.gpu_enabled:
-            run_args["device_requests"] = [
-                DeviceRequest(
-                    driver="nvidia",
-                    capabilities=[["gpu"]]
-                )
-            ]
-
-        # GPU支持
-        if device_ids:
-            run_args["device_requests"] = [
-                DeviceRequest(
-                    driver="nvidia",
-                    device_ids=device_ids,
-                    capabilities=[["gpu"]]
-                )
-            ]
-
-        if device_count:
-            run_args["device_requests"] = [
-                DeviceRequest(
-                    count=device_count,
-                    capabilities=[["gpu"]]
-                )
-            ]
+            if device_ids:
+                # 使用指定的设备ID
+                run_args["device_requests"] = [
+                    {
+                        "Driver": "nvidia",
+                        "DeviceIDs": device_ids,
+                        "Capabilities": [["gpu"]]
+                    }
+                ]
+            else:
+                # 使用所有GPU
+                run_args["device_requests"] = [
+                    {
+                        "Driver": "nvidia",
+                        "Count": -1,  # 所有GPU
+                        "Capabilities": [["gpu"]]
+                    }
+                ]
 
         # 卷映射
         if task.volume_mappings:

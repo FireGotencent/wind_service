@@ -132,16 +132,101 @@ async def start_task(
     async def stream():
         async with async_get_db_with_lock(task_service, task.id) as db_task:
             db, lock_task = db_task
-            real_task: Task = result_into_response(lock_task)
-            x = await future_result_into_response(
-                task_service.start_task_sse(db, real_task, volume_mappings=volume_mappings)
+            if not is_successful(lock_task):
+                yield error_sse(str(lock_task.failure()), task).model_dump_json()
+                return
+            real_task: Task = lock_task.unwrap()
+            if not real_task.runable():
+                yield error_sse(f"task {task.name} is {task.task_status}, not allowed to run!", task).model_dump_json()
+                return
+            async with task_service._build_run_arguments(BUCKET, db, real_task) as cmd:
+                initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
+                if not is_successful(initial_task._inner_value):
+                    yield error_sse(str(initial_task.failure()), real_task).model_dump_json()
+                    return
+
+                container = initial_task._inner_value.unwrap()
+                async for d in container_output(container):
+                    yield SseMessage(
+                        data=SseResponse(
+                            resp_code=200,
+                            resp_msg="操作成功",
+                            data=SseData(
+                                **d,
+                                task_run_id=task.id,
+                                task_name=task.name,
+                                task_type="once",
+                                user_name="user",
+                            )
+                        )
+                    ).model_dump_json()
+                    await asyncio.sleep(0)
+            # COMPLETED
+            if not is_successful(res := (await task_service.set_task_status(db, real_task, TaskStatus.COMPLETED))._inner_value):
+                yield error_sse(str(res.failure()), task).model_dump_json()
+                return
+
+    return EventSourceResponse(stream_data(), headers={"Content-Type": "text/event-stream"})
+
+# 非阻塞启动任务（用于模型服务）
+@router.post("/start-async/")
+async def start_task_async(
+    task_run_id: str = Body(...),
+    device_ids: Optional[list[str]] = Body(default=None),
+    task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
+    BUCKET: MinioBucket = Depends(get_minio),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """
+    非阻塞启动任务，用于模型服务
+    返回任务状态和端口信息，任务在后台运行
+    """
+    async with async_get_db_with_lock(task_service, task.id) as db_task:
+        db, lock_task = db_task
+        if not is_successful(lock_task):
+            raise HTTPException(status_code=500, detail=f"Failed to lock task: {lock_task.failure()}")
+        
+        real_task: Task = lock_task.unwrap()
+        if not real_task.runable():
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Task {task.name} is {task.task_status}, not allowed to run!"
             )
-            async for sse_data in x:
-                yield sse_data
-    return EventSourceResponse(
-        stream(),
-        headers={"Content-Type": "text/event-stream"}
-    )
+        
+        # 启动任务但不等待完成
+        async with task_service._build_run_arguments(BUCKET, db, real_task, device_ids=device_ids) as cmd:
+            initial_task = await task_service.start_task(db, real_task, cmd).awaitable()
+            if not is_successful(initial_task._inner_value):
+                raise HTTPException(status_code=500, detail=f"Failed to start task: {initial_task.failure()}")
+            
+            container = initial_task._inner_value.unwrap()
+            
+            # 构建端口映射信息
+            port_info = [
+                {
+                    "host_port": pm["host_port"],
+                    "container_port": pm["container_port"],
+                    "protocol": pm["protocol"]
+                } for pm in real_task.port_mappings
+            ]
+            
+            return {
+                "task_id": real_task.id,
+                "task_name": real_task.name,
+                "status": real_task.task_status.value,
+                "container_id": str(container.id),
+                "port_mappings": port_info,
+                "message": "模型启动成功，可以使用 /predict/ API 进行推理"
+            }
+
+@router.get("/abc")
+async def main():
+    async def iterator():
+        for i in range(110):
+            await asyncio.sleep(1)
+            time.sleep(1)
+            yield str(i) + "\n\n"
+    return StreamingResponse(iterator(), headers={"Content-Type": "text/event-stream"})
 
 @router.get("", response_model=list[Task])
 async def get_tasks(
@@ -177,6 +262,31 @@ async def stop_task(
 #         raise HTTPException(status_code=404, detail="Task not found")
 #     return {"message": f"Task with ID {task_id} has been deleted successfully."}
 
+# 模型推理代理API
+@router.post("/predict/")
+async def predict_with_model(
+    task_id: str,
+    request_data: dict = Body(...),
+    task: Task = Depends(EnsureExist(Task, alias="task_id", column="id")),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """
+    代理请求到运行中的模型
+    通过构造HTTP请求转发到容器的推理端口
+    """
+    # 检查任务状态
+    if task.task_status != TaskStatus.RUNNING:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Task {task.name} is not running (status: {task.task_status})"
+        )
+    
+    # 获取第一个可用的端口（假设模型运行在第一个端口上）
+    first_port_mapping = task.port_mappings[0]
+    host_port = first_port_mapping.host_port
+    return redirectresponse(url=target_url, status_code=302)
+
+# 查询任务状态和端口信息
 @router.post("/status")
 async def get_task_status(
     task_id: str = Body(...),
