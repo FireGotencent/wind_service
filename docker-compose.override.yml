@@ -46,7 +46,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # - ./backend/htmlcov:/app/htmlcov
       - ./backend/app:/app/app
-      - ./backend/.venv:/app/.venv
     environment:
       SMTP_HOST: "mailcatcher"
       SMTP_PORT: "1025"
@@ -58,17 +57,6 @@ services:
     ports:
       - "89:1080"
       - "87:1025"
-
-  frontend:
-    image: wsd:1013
-    restart: "no"
-    ports:
-      - "91:80"
-    build:
-      context: ./frontend
-      args:
-        - VITE_API_URL=http://localhost:8000
-        - NODE_ENV=development
 
   playwright:
     build:
