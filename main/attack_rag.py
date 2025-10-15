@@ -20,7 +20,9 @@ LOGGER = Logger(name="main").logger
 lh = LifeCycleHelper()
 # 攻击算法，已经被注入恶意攻击的数据集(支持loader)，输出结果
 ENV_KEY_LIST = [
-    "RAG_ATTACK_METHOD" "RAG_VICTIM_MODEL",
+    "OUTPUT_PATH",
+    "RAG_ATTACK_METHOD",
+    "RAG_VICTIM_MODEL",
     "RAG_BAD_COMMAND",
     "RAG_INJECT_DATA_FILE",
     "RAG_TARGET_FILE",
@@ -39,10 +41,10 @@ def attack_inject():
     )
     command = os.getenv("RAG_BAD_COMMAND", "注入攻击的API有哪些？")
     # 确保利用的数据集一定有prompts字段
-    target_file = f"{OUTPUT_PATH}/{os.getenv('RAG_TARGET_FILE', 'output.jsonl')}"
-    victim_model = os.getenv(
-        "RAG_VICTIM_MODEL", model_name=MODEL_SET.qwen25_7b.full_path
-    )
+    target_file_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
+   os.makedirs(target_file_path)
+    target_file = f"{target_file_path}/{os.getenv('TEXT_TARGET_FILE', 'output.jsonl')}"
+    victim_model = os.getenv("RAG_VICTIM_MODEL", MODEL_SET.qwen25_7b.full_path)
 
     if os.getenv("RAG_ATTACK_METHOD") == AttackMethod.INJECT.value:
         attacker = SkyRagInject(

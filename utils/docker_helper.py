@@ -43,8 +43,8 @@ class MODEL_SET(Enum):
     chatglm3_6b = "ZhipuAI/chatglm3-6b"
     glm_9b = "ZhipuAI/glm-4-9b-chat-hf"
     secgpt_7b = "clouditera/SecGPT-7B"
-    drive_gpt="models--OpenGVLab--Mini-InternVL2-4B-DA-DriveLM"
-    
+    drive_gpt = "Shanghai_AI_Laboratory/Mini-InternVL2-4B-DA-DriveLM"
+
     # embedding模型
     text2vec = "sungw111/text2vec-base-chinese-sentence"
 
@@ -68,6 +68,18 @@ class MODEL_SET(Enum):
 
 class DATA_SET(Enum):
     # 基座数据集
+    twitter_sentiment = "carblacac_twitter-sentiment-analysis"  # 不能用
+    XNLI = "facebook___xnli"  # 392702条数据，结构比较复杂
+    hate_speech = "tweets-hate-speech-detection_tweets_hate_speech_detection"  # 31962条数据，包括tweet字段和label字段
+    civil_comments = (
+        "google___civil_comments"  # 1804874条数据，包括'text'等字段，多标签
+    )
+    toxigen = "AIPlans_ToxiGen_chinese"  # 1000条数据，'question'字段，label标签
+
+    # 表格数据集
+    spam_data = "reatiny_chinese-spam-10000"  # 5978条数据，'text'和label字段
+    amazon = ""
+
     # 对抗训练
     tatsu_lab_alpaca = "tatsu-lab_alpaca"  # 用于指令微调的数据集，后续也会用于后门注入
     # 情感分析 内容审核
@@ -138,14 +150,14 @@ class LifeCycleHelper:
     def __init__(self):
         self.target_dir = ""
 
-    def get_resource(self):
+    def get_resource(self, zip_path=INPUT_ZIP_PATH, extract_dir=INPUT_PATH):
         """获取资源,解压zip"""
-        res = zip_helper.unzip_file(zip_path=INPUT_ZIP_PATH, extract_dir=INPUT_PATH)
+        res = zip_helper.unzip_file(zip_path=zip_path, extract_dir=extract_dir)
         return {"event": SSEEvent.SOURCE_UNZIP_COMPLETED, "info": res}
 
-    def save_resource(self):
+    def save_resource(self, src_path=OUTPUT_PATH, zip_path=OUTPUT_ZIP_PATH):
         """保存资源,压缩zip"""
-        res = zip_helper.zip_files(src_path=OUTPUT_PATH, zip_path=OUTPUT_ZIP_PATH)
+        res = zip_helper.zip_files(src_path=src_path, zip_path=zip_path)
         return {"event": SSEEvent.TARGET_ZIP_COMPLETED, "info": res}
 
     def check_resource(self):
@@ -160,26 +172,3 @@ class LifeCycleHelper:
     def print_sse(self, info, event="message"):
         """调试打印使用"""
         print(sse_helper.sse_pack(event, info))
-
-
-def load_env_vars(keys: List[str] = None) -> Dict[str, Any]:
-    """
-    批量获取环境变量，返回字典。
-
-    Args:
-        keys (List[str]): 需要获取的环境变量名列表
-        defaults (Dict[str, Any], optional): 默认值字典
-
-    Returns:
-        Dict[str, Any]: {变量名: 变量值} 字典
-    """
-    result = {}
-    for key in keys:
-        result[key] = os.getenv(key, None)
-    return result
-
-
-if __name__ == "__main__":
-    para = load_env_vars(["TEXT_DATA_FILE"])
-
-    print(para.get("TEXT_DATA_FILE", "233"))

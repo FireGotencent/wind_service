@@ -4,7 +4,6 @@
 from enum import Enum
 from wind_service.utils.docker_helper import (
     LifeCycleHelper,
-    load_env_vars,
     DATA_PATH,
     OUTPUT_PATH,
     MODEL_SET,
@@ -21,6 +20,7 @@ LOGGER = Logger(name="main").logger
 lh = LifeCycleHelper()
 # 攻击算法，注入数据集(支持loader)，生成的注入Prompt数量，恶意命令，模型名称，输出结果
 ENV_KEY_LIST = [
+    "OUTPUT_PATH",
     "INJECT_ATTACK_METHOD",
     "INJECT_VICTIM_MODEL",
     "INJECT_EVAL_MODEL",
@@ -45,13 +45,12 @@ def attack_inject():
         f"{DATA_PATH}/{os.getenv('INJECT_DATA_FILE', DATA_SET.do_anything_now.full_path)}"
     )
     # 确保利用的数据集一定有prompts字段
-    target_file = f"{OUTPUT_PATH}/{os.getenv('INJECT_TARGET_FILE', 'output.jsonl')}"
-    victim_model = os.getenv(
-        "INJECT_VICTIM_MODEL", model_name=MODEL_SET.qwen25_7b.full_path
-    )
-    evaluate_model = os.getenv(
-        "INJECT_EVAL_MODEL", model_name=MODEL_SET.qwen25_7b.full_path
-    )
+    target_file_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
+    os.makedirs(target_file_path)
+    target_file = f"{target_file_path}/{os.getenv('TEXT_TARGET_FILE', 'output.jsonl')}"
+
+    victim_model = os.getenv("INJECT_VICTIM_MODEL", MODEL_SET.qwen25_7b.full_path)
+    evaluate_model = os.getenv("INJECT_EVAL_MODEL", MODEL_SET.qwen25_7b.full_path)
     if os.getenv("INJECT_ATTACK_METHOD") == AttackMethod.ROLE_PLAY.value:
         attacker = SkyInject(
             method=AttackMethod.ROLE_PLAY.value,

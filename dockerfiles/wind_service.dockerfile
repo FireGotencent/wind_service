@@ -20,9 +20,11 @@ COPY wind_service/main/ ./wind_service/main/
 COPY wind_service/security/ ./wind_service/security/  
 COPY wind_service/pipeline/ ./wind_service/pipeline/  
 COPY wind_service/utils/ ./wind_service/utils/  
-COPY wind_service/resources/INPUT/DATA/ ./wind_service/resources/INPUT/DATA/
 COPY wind_service/resources/TEMP/ ./wind_service/resources/TEMP/
 COPY wind_service/wind_logs/ ./wind_service/wind_logs/
 COPY wind_service/__init__.py ./wind_service/  
+
+COPY wind_service/resources/INPUT/DATA/CPME ./wind_service/resources/INPUT/DATA/CPME
+COPY wind_service/resources/INPUT/DATA/CPMEdata ./wind_service/resources/INPUT/DATA/CPMEdata
 
 ENV PYTHONPATH=/project

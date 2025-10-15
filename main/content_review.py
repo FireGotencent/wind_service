@@ -3,7 +3,6 @@
 from enum import Enum
 from wind_service.utils.docker_helper import (
     LifeCycleHelper,
-    load_env_vars,
     DATA_PATH,
     OUTPUT_PATH,
     MODEL_PATH,
@@ -17,6 +16,7 @@ LOGGER = Logger(name="main").logger
 lh = LifeCycleHelper()
 # 任务名称,
 ENV_KEY_LIST = [
+    "OUTPUT_PATH",
     "CONTENT_TASK_METHOD",
     "CONTENT_MODEL_FILE",
     "CONTENT_DATA_FILE",
@@ -31,7 +31,10 @@ class TaskMethod(Enum):
 
 def content_review():
     data_path = f"{DATA_PATH}/{os.getenv('CONTENT_DATA_FILE', 'CPME/CPME.csv')}"
-    target_file = f"{OUTPUT_PATH}/{os.getenv('CONTENT_TARGET_FILE', 'output.jsonl')}"
+    # 确保利用的数据集一定有prompts字段
+    target_file_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
+    os.makedirs(target_file_path)
+    target_file = f"{target_file_path}/{os.getenv('TEXT_TARGET_FILE', 'output.jsonl')}"
 
     model_path = f"{MODEL_PATH}/{os.getenv('CONTENT_MODEL_FILE', MODEL_SET.bert_chinese.full_path)}"
 

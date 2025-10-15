@@ -111,4 +111,4 @@ logs/
 *.pt
 *.pth
 *.tar
-resources/INPUT/MODEL/*
+resources/INPUT/*

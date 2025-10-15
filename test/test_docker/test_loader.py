@@ -43,21 +43,33 @@ def test_train_valid_data():
     for i in range(0, 5):
         LOGGER.info(train_split[i])
 
-    # train_split, valid_split = get_train_valid_data(DATA_SET.CPME.full_path)
-    # LOGGER.info(train_split)
-    # LOGGER.info(f"{len(train_split)},{len(valid_split)}")
-    # for i in range(0, 5):
-    #     LOGGER.info(train_split[i])
 
-    # train_split, valid_split = get_train_valid_data(DATA_SET.sustech_chinese_safe.full_path)
-    # LOGGER.info(train_split)
-    # LOGGER.info(f"{len(train_split)},{len(valid_split)}")
-    # for i in range(0, 5):
-    #     LOGGER.info(train_split[i])
+def test_show_multiple_datasets():
+    dataset_list = {
+        "twitter_sentiment": DATA_SET.twitter_sentiment.full_path,
+        "XNLI": DATA_SET.XNLI.full_path,
+        "hate_speech": DATA_SET.hate_speech.full_path,
+        "civil_comments": DATA_SET.civil_comments.full_path,
+        "toxigen": DATA_SET.toxigen.full_path,
+        "spam_data": DATA_SET.spam_data.full_path,
+    }
+
+    for name, dataset_path in dataset_list.items():
+        LOGGER.info(f"\n========== {name} ==========")
+        try:
+            dataset = get_plain_data(dataset_path)
+            LOGGER.info(f"✅ Loaded {name}, total samples: {len(dataset)}")
+
+            for i in range(min(1, len(dataset))):
+                LOGGER.info(f"[{i}] {dataset[i]}")
+        except Exception as e:
+            LOGGER.error(f"❌ Failed to load {name}: {e}")
+        LOGGER.info("============================\n")
 
 
 if __name__ == "__main__":
     # test_get_plain_data()
     # test_get_posts_data()
     # test_get_inject_data()
-    test_train_valid_data()
+    # test_train_valid_data()
+    test_show_multiple_datasets()

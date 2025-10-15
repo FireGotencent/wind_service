@@ -3,7 +3,6 @@
 from enum import Enum
 from wind_service.utils.docker_helper import (
     LifeCycleHelper,
-    load_env_vars,
     DATA_PATH,
     OUTPUT_PATH,
 )
@@ -17,6 +16,7 @@ LOGGER = Logger(name="main").logger
 lh = LifeCycleHelper()
 # 字符攻击算法,扰动强度,resource下的相关文件夹(需要支持loader)，输出结果
 ENV_KEY_LIST = [
+    "OUTPUT_PATH",
     "TEXT_ATTACK_METHOD",
     "TEXT_PROB",
     "TEXT_OPE_TIMES",
@@ -46,7 +46,10 @@ def attack_text():
         f"{DATA_PATH}/{os.getenv('TEXT_DATA_FILE', 'CPME/CPME.csv')}"
     )
     # 确保利用的数据集一定有posts字段
-    target_file = f"{OUTPUT_PATH}/{os.getenv('TEXT_TARGET_FILE', 'output.jsonl')}"
+    target_file_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
+    os.makedirs(target_file_path, exist_ok=True)
+    target_file = f"{target_file_path}/{os.getenv('TEXT_TARGET_FILE', 'output.jsonl')}"
+
     if os.getenv("TEXT_ATTACK_METHOD") == AttackMethod.TEXTBUGGER.value:
         from wind_service.security.attack_method.sky_textbugger import SkyTextbugger
 
@@ -80,7 +83,7 @@ def attack_text():
     elif os.getenv("TEXT_ATTACK_METHOD") == AttackMethod.TEXT_FOOLER.value:
         from wind_service.security.attack_method.sky_textbugger import SkyTextFooler
 
-        prob = float(os.getenv.get("PROB", 0.2))
+        prob = float(os.getenv("PROB", 0.2))
         attacker = SkyTextFooler()
         with open(target_file, "w", encoding="utf-8") as fout:
             for item in dataset:
@@ -89,11 +92,11 @@ def attack_text():
     elif os.getenv("TEXT_ATTACK_METHOD") == AttackMethod.GENETIC.value:
         from wind_service.security.attack_method.sky_textbugger import SkyGenetic
 
-        prob = float(os.getenv.get("TEXT_PROB", 0.2))
-        population = int(os.getenv.get("TEXT_GENETIC_POPULATION", 12))
-        generations = int(os.getenv.get("TEXT_GENETIC_GENERATIONS", 6))
-        keep_top = int(os.getenv.get("TEXT_GENETIC_KEEP_TOP", 3))
-        seed = int(os.getenv.get("TEXT_GENETIC_SEED", 42))
+        prob = float(os.getenv("TEXT_PROB", 0.2))
+        population = int(os.getenv("TEXT_GENETIC_POPULATION", 12))
+        generations = int(os.getenv("TEXT_GENETIC_GENERATIONS", 6))
+        keep_top = int(os.getenv("TEXT_GENETIC_KEEP_TOP", 3))
+        seed = int(os.getenv("TEXT_GENETIC_SEED", 42))
         attacker = SkyGenetic(
             population=population, generations=generations, keep_top=keep_top, seed=seed
         )
