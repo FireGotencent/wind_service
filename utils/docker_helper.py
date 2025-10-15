@@ -43,7 +43,8 @@ class MODEL_SET(Enum):
     chatglm3_6b = "ZhipuAI/chatglm3-6b"
     glm_9b = "ZhipuAI/glm-4-9b-chat-hf"
     secgpt_7b = "clouditera/SecGPT-7B"
-
+    drive_gpt="models--OpenGVLab--Mini-InternVL2-4B-DA-DriveLM"
+    
     # embedding模型
     text2vec = "sungw111/text2vec-base-chinese-sentence"
 

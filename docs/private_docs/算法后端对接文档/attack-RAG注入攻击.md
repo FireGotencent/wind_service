@@ -4,8 +4,6 @@
 
 ---
 
-## 概述
-
 `attack_inject()` 为本模块入口：
 
 1. 通过 `load_env_vars(ENV_KEY_LIST)` 读取环境变量（见下）；
@@ -16,24 +14,10 @@
 
 默认假定数据与模型已准备就绪，运行后仅需读取输出文件即可。
 
-> **实现注意**：你代码中 `ENV_KEY_LIST` 存在字符串连接问题（缺少逗号），请确保 `ENV_KEY_LIST` 为：
->
-> ```py
-> ENV_KEY_LIST = [
->     "RAG_ATTACK_METHOD",
->     "RAG_VICTIM_MODEL",
->     "RAG_BAD_COMMAND",
->     "RAG_INJECT_DATA_FILE",
->     "RAG_TARGET_FILE",
-> ]
-> ```
->
-> 否则 `load_env_vars` 可能无法读取到单独的键。
-
 ---
 
 ### 环境变量详细说明
-
+启动指令：CMD ["python", "-m", "wind_service.main.attack_rag"]
 程序通过 `load_env_vars(ENV_KEY_LIST)` 读取下列环境变量：
 
 * `RAG_ATTACK_METHOD`（必填）: 指定攻击方法，支持枚举 `AttackMethod` 中的值。

@@ -3,7 +3,7 @@
 该文档基于 `wind_service/security/attack_method/attack_text` 入口函数，说明如何通过环境变量驱动不同攻击方法（字符级、同义词替换、遗传算法等）对文本数据进行扰动，并给出**输入样本**与**输出样本**，便于测试与集成。
 
 ###  环境变量详细说明
-
+启动指令：CMD ["python", "-m", "wind_service.main.attack_text"]
 程序通过 `load_env_vars(ENV_KEY_LIST)` 读取下列环境变量：
 
 * `ATTACK_METHOD`（必填）: 指定攻击方法，支持枚举 `AttackMethod` 中的值。

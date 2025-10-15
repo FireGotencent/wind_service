@@ -9,6 +9,7 @@
 文档说明输入参数、数据格式、输出结果样例以及运行命令示例，便于测试、集成与自动化管线使用。
 
 ###  环境变量详细说明
+启动指令：CMD ["python", "-m", "wind_service.main.content_review"]
 程序通过 `load_env_vars(ENV_KEY_LIST)` 读取下列环境变量：
 
 * `CONTENT_TASK_METHOD`（必填）: 指定任务方法，支持枚举 `TaskMethod` 中的值。
