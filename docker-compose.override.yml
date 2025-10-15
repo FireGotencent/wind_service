@@ -20,7 +20,7 @@ services:
     restart: "no"
     ports:
       - "8000:8000"
-    image: wind-service-backend:latest
+    image: wind_service-backend:latest
     build:
       context: ./backend
     # command: sleep infinity  # Infinite loop to keep container alive doing nothing

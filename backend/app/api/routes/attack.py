@@ -52,8 +52,8 @@ async def start(
     TEXT_GENETIC_KEEP_TOP:    int   = Body(default=3, ge=1),
     TEXT_GENETIC_SEED:        int   = Body(default=42, ge=1),
     file_id:                 str    = Body(...),
-    input_file:      AvaiableFile   = Depends(EnsureExist(UploadedFile, alias="file_id",     column="id", filter=asyncify(lambda _, file: result_into_response(AvaiableFile.construct_from_db(file))))),
-    task:                     Task  = Depends(EnsureExist(Task,         alias="task_run_id", column="id", filter=assert_runbale_task, default_query="c6bb6805-7ede-4b6e-a8ac-f2ceee96819b")),
+    input_file:      AvaiableFile   = Depends(EnsureExist(UploadedFile, alias="file_id",   column="id", filter=asyncify(lambda _, file: result_into_response(AvaiableFile.construct_from_db(file))))),
+    task:                     Task  = Depends(EnsureExist(Task,         alias="task_name", column="name", filter=assert_runbale_task, default_query="text_maker")),
     BUCKET:            MinioBucket  = Depends(get_minio),
 ):
     # archive_file_mapping
