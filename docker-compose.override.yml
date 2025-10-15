@@ -5,6 +5,7 @@ services:
   # http://dashboard.localhost.tiangolo.com: frontend
   # etc. To enable it, update .env, set:
   # DOMAIN=localhost.tiangolo.com
+
   db:
     restart: "no"
     ports:
@@ -19,7 +20,7 @@ services:
     restart: "no"
     ports:
       - "8000:8000"
-    image: wind_service-backend:latest
+    image: wind-service-backend:latest
     build:
       context: ./backend
     # command: sleep infinity  # Infinite loop to keep container alive doing nothing
@@ -45,13 +46,11 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # - ./backend/htmlcov:/app/htmlcov
       - ./backend/app:/app/app
-      - ./backend/.venv:/app/.venv
     environment:
       SMTP_HOST: "mailcatcher"
       SMTP_PORT: "1025"
       SMTP_TLS: "false"
       EMAILS_FROM_EMAIL: "noreply@example.com"
-
 
 networks:
   traefik-public:

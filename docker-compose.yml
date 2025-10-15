@@ -21,7 +21,7 @@ services:
 
   prestart:
     # image: '${DOCKER_IMAGE_BACKEND?Variable not set}:${TAG-latest}'
-    image: wind_service-backend:latest
+    image: wind-service-backend:latest
     build:
       context: ./backend
     networks:
@@ -32,11 +32,14 @@ services:
       db:
         condition: service_healthy
         restart: true
+      minio:
+        condition: service_started
     command: bash scripts/prestart.sh
     env_file:
       - .env
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/app/data:ro
     environment:
       - DOMAIN=${DOMAIN}
       - FRONTEND_HOST=${FRONTEND_HOST?Variable not set}
@@ -54,7 +57,13 @@ services:
       - POSTGRES_DB=${POSTGRES_DB}
       - POSTGRES_USER=${POSTGRES_USER?Variable not set}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD?Variable not set}
+      - INIT_SQL_FILE=/app/data/init.sql
       - SENTRY_DSN=${SENTRY_DSN}
+      - MINIO_ENDPOINT=http://minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
+      - MINIO_DATA_DIR=${MINIO_DATA_DIR:-/app/data/minio_data}
+      - MINIO_BUCKET_NAME=${MINIO_BUCKET_NAME:-default-bucket}
 
   backend:
     # image: '${DOCKER_IMAGE_BACKEND?Variable not set}:${TAG-latest}'
@@ -128,6 +137,8 @@ services:
     env_file: .env
     environment:
       - TZ=${TIMEZONE}
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-minioadmin}
     volumes:
       - minio_data:/data
     networks:
