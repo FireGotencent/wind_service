@@ -6,6 +6,8 @@ import docker
 import json
 import docker
 import sseclient
+import pathlib
+import datetime
 
 from contextlib                  import asynccontextmanager
 from pathlib                     import Path
@@ -28,7 +30,6 @@ from app.core.type_alias         import FutureResultE, FutureSuccess, FutureFail
 from app.core.config             import settings
 from app.core.minio              import TempMinioFile
 from .common_service             import CommonService
-
 
 
 class TaskService(CommonService[Task, Task, Task]):
@@ -58,25 +59,31 @@ class TaskService(CommonService[Task, Task, Task]):
             id
         )
 
-    @future_safe
-    async def consumer(self, awaitable, enqueue_callback=lambda : (), finish_callback=lambda : (), error_callback=lambda : ()):
-        async with self.semaphore:
-            logger.info(f"enqueueing another awaitbale")
-            value = await awaitable
-        # unwrap_result(finish_callback())
-        return value
-
-    def task_status(self, task: Task) -> FutureResultE[TaskStatus]:
+    def task_container(self, db: AsyncSession, task: Task) -> FutureResultE[Container]:
         if task.container_id is None:
-            return FutureResultE.from_result(Failure(ValueError(f"{task.name} not running yet")))
+            return FutureResultE.from_result(Failure(ValueError(f"{task.name} never started yet")))
         return FutureResultE.from_typecast(future(self._async_get_container)(
             task.container_id
-        )).map(lambda container: TaskStatus(container.status))
+        )).lash(lambda e:
+            logger.error(f"can not find container, for: {e}")
+            or self.set_last_container_id(db, task, None).bind(lambda _:FutureFailure(e))
+        )
 
-    def is_runable_task(self, task: Task) -> FutureResultE[bool]:
+    def task_status(self, db: AsyncSession, task: Task) -> FutureResultE[TaskStatus]:
+        return (
+            self.task_container(db, task)
+            .map(lambda container: TaskStatus(container.status))
+            .lash(lambda _: FutureSuccess(TaskStatus.Created))
+        )
+
+    def is_runable_task(self, db: AsyncSession, task: Task) -> FutureResultE[bool]:
         if task.container_id is None:
             return FutureResultE.from_value(True)
-        return self.task_status(task).map(lambda status: status != TaskStatus.RUNNING.value and status != TaskStatus.PENDING.value )
+        return (
+            self.task_status(db, task)
+            .map(lambda status: status != TaskStatus.RUNNING.value and status != TaskStatus.PENDING.value )
+            .lash(lambda _: FutureResultE.from_value(True))
+        )
 
     @future
     async def history_containers(self, task: Task) -> ResultE[list[Container]]:
@@ -118,8 +125,6 @@ class TaskService(CommonService[Task, Task, Task]):
                 **options,
             )
             return container
-        # except docker.errors.ImageNotFound as e:
-        # except docker.errors.APIError as e:
         except Exception as e:
             container = safe(self.docker_client.containers.get)(name).map(lambda c: c.remove(force=True))
             logger.error(f"{e = }, {container = }")
@@ -145,17 +150,26 @@ class TaskService(CommonService[Task, Task, Task]):
         return name + str(suffix + 1)
 
 
-    def get_last_container_id(self, task: Task) -> str:
-        if task.container_id:
-            return TaskService.__increment_string(task.container_id)
+    def next_container_name(self, task_name: str, container_id: Optional[str]) -> str:
+        if container_id:
+            return TaskService.__increment_string(str(container_id))
         return settings.container_name_prefix + (
-            task.name if task.name[-1].isdigit() else task.name + '1'
+           task_name if task_name[-1].isdigit() else task_name + '1'
         )
 
-    def docker_stop(self, task: Task, timeout=3):
-        return ResultE.do(
+    @future
+    async def get_new_container_id(self, task: Task) -> ResultE[str]:
+        name = self.next_container_name(task.name, task.container_id)
+        while is_successful(await self._async_get_container(name)):
+            logger.info(f"{name = }")
+            name = self.next_container_name(name, name)
+        return ResultE.from_value(name)
+
+
+    def docker_stop(self, db: AsyncSession, task: Task, timeout=3):
+        return FutureResultE.do(
             container.stop(timeout=timeout)
-            for container in self._get_container(task.name)
+            async for container in self.task_container(db, task)
         )
 
     def pending_task(self, db: AsyncSession, task: Task, options: dict[str, Any]) -> FutureResultE[Container]:
@@ -164,12 +178,11 @@ class TaskService(CommonService[Task, Task, Task]):
             container
             async for image     in image_service.get(db, task.image_id)
             async for _         in self.update_container_status(db, task)
+            async for name      in FutureResultE.from_typecast(self.get_new_container_id(task))
+            # async for _         in FutureResultE.from_result(Failure(Exception(f"after update_container_status,{name = } {new_task = } {task = }")))
             async for container in FutureResultE.from_result(
-                image.bind(lambda image: self.docker_run(
-                        image,
-                        self.get_last_container_id(task),
-                        options
-                    )))
+                image.bind(lambda image: self.docker_run( image, name, options))
+            )
             async for _         in self.set_last_container_id(db, task, str(container.name))
             async for _         in self.update_container_status(db, task)
         )
@@ -182,13 +195,14 @@ class TaskService(CommonService[Task, Task, Task]):
                 task,
                 device_ids=options.get("device_ids"),
                 device_count=options.get("device_count"),
-                volume_mappings=task.volume_mappings,
+                volume_mappings=options.get("volume_mappings"),
+                environment_variables=options.get("environment_variables"),
             )
         )
 
-    def start_task_sse(self, db: AsyncSession, task: Task, **options) -> FutureResultE[Any]:
+    def start_task_sse(self, db: AsyncSession, BUCKET: MinioBucket, task: Task, **options) -> FutureResultE[Any]:
+        task_copy = task.model_dump()
         async def stream_data(container):
-            # async with open_archive_fs_multi():
             async for d in container_output(container):
                 yield SseMessage(
                     data=SseResponse(
@@ -196,21 +210,46 @@ class TaskService(CommonService[Task, Task, Task]):
                         resp_msg="响应成功",
                         data=SseData(
                             **d,
-                            task_run_id=task.id,
-                            task_name=task.name,
+                            task_run_id=task_copy["id"],
+                            task_name=task_copy["name"],
                             task_type="once",
                             user_name="user",
                         )
                     )
                 ).model_dump_json()
                 await asyncio.sleep(0)
+            if options.get("output_path"):
+                res = ( await file_service.upload_local_dir_as_zip(
+                        db,
+                        BUCKET,
+                        settings.MINIO["data_source_bucket"],
+                        f"{task_copy['name']}-output.zip",
+                        options.get("output_path")
+                    ).awaitable()
+                )._inner_value
+
+                yield SseMessage(
+                    data=SseResponse(
+                        resp_code=200 if is_successful(res) else 500,
+                        resp_msg="响应成功" if is_successful(res) else "响应失败",
+                        data=SseData(
+                            task_run_id=task_copy["id"],
+                            task_name=task_copy["name"],
+                            task_type="once",
+                            detail=f"{res.failure()}" if not is_successful(res) else "成功保存输出",
+                            file=None if not is_successful(res) else res.unwrap(),
+                        )
+                    )
+                ).model_dump_json()
+
         return FutureResultE.do(
             stream_data(container)
             async for container in self.start_task(db, task, **options)
         )
 
-    def stop_task(self, task: Task, timeout: int) -> ResultE[Task]:
-        return self.docker_stop(task, timeout).map(lambda _: task)
+
+    def stop_task(self, db: AsyncSession, task: Task, timeout: int) -> FutureResultE[Task]:
+        return self.docker_stop(db, task, timeout).map(lambda _: task)
 
     def set_task_status(self, db: AsyncSession, task: Task, status: TaskStatus):
         task.task_status = status
@@ -229,8 +268,8 @@ class TaskService(CommonService[Task, Task, Task]):
             return FutureResultE.from_value(TaskStatus.Created)
         return FutureResultE.do(
             new_task.task_status
-            async for container in FutureResultE.from_typecast(future(self._async_get_container)(task.container_id))
-            async for new_task  in self.set_task_status(db, task, TaskStatus(container.status))
+            async for status in self.task_status(db, task)
+            async for new_task  in self.set_task_status(db, task, status)
         )
 
     def _build_run_arguments(
@@ -240,7 +279,8 @@ class TaskService(CommonService[Task, Task, Task]):
             working_dir: Optional[str] = None,
             device_ids: Optional[list[str]] = None,
             device_count: Optional[int] = None,
-            volume_mappings: Optional[list[VolumeMapping]] = None
+            volume_mappings: Optional[list[VolumeMapping]] = None,
+            environment_variables: Optional[dict[str, str]] = None
         ) -> dict[str, Any]:
         """构建Docker运行参数"""
         run_args = {
@@ -266,6 +306,12 @@ class TaskService(CommonService[Task, Task, Task]):
         # 环境变量
         if task.environment_variables:
             run_args["environment"] = task.environment_variables
+
+        if environment_variables:
+            run_args["environment"] = {
+                **task.environment_variables,
+                **environment_variables
+            }
 
         # 资源限制
         if task.mem_limit:
@@ -308,7 +354,7 @@ class TaskService(CommonService[Task, Task, Task]):
             }
 
         if volume_mappings:
-            run_args["volumes"] ={
+            run_args["volumes"] = {
                 **run_args.get("volumes", {}),
                 **{
                     mapping["local_path"]:  {
@@ -401,8 +447,8 @@ async def container_output(container: Container, adapter=filter_sse_stream):
 
 task_service = TaskService()
 
-async def assert_runbale_task(task: Task) -> Task:
-    is_runable = await future_result_into_response(task_service.is_runable_task(task))
+async def assert_runbale_task(db: AsyncSession, task: Task) -> Task:
+    is_runable = await future_result_into_response(task_service.is_runable_task(db, task))
     if is_runable:
         return task
     else:

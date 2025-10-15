@@ -10,7 +10,7 @@ from app.utils import get_uuid4
 class UploadedFile(TableBase, table=True):
     __tablename__ = "uploaded_file"
 
-    file_path: str = Field(unique=True, index=True, nullable=False)
+    file_path: str = Field(index=True, nullable=False)
     file_size: int = Field(sa_type=BigInteger, nullable=False)
     file_hash: Optional[str] = Field(default=None, index=True)
     # uploader_id: Optional[int] = Field(default=None, foreign_key="user.id")

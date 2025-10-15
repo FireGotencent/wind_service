@@ -21,14 +21,14 @@ class SseResponseMeta(BaseModel):
 class SseData(BaseModel):
     model_config = ConfigDict(extra='allow')
 
-    parent_task_id: Optional[str] = Field(default=None, nullable=True)
+    # parent_task_id: Optional[str] = Field(default=None, nullable=True)
     event:          Optional[str] = Field(default=None, nullable=True)
     method_type:    Optional[str] = Field(default=None, nullable=True)
     algorithm_type: Optional[str] = Field(default=None, nullable=True)
     task_run_id:    Optional[str] = Field(default=None, nullable=True)
     task_type:      Optional[str] = Field(default=None, nullable=True)
     task_name:      Optional[str] = Field(default=None, nullable=True)
-    user_name:      Optional[str] = Field(default=None, nullable=True)
+    # user_name:      Optional[str] = Field(default=None, nullable=True)
     progress:       Optional[int] = Field(default=None, ge=0, le=100)
     message:        Optional[str] = Field(default=None, nullable=True)
     log:            Optional[str] = Field(default=None, nullable=True)

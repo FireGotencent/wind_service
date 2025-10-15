@@ -18,13 +18,14 @@ from fastapi.responses import RedirectResponse, JSONResponse
 from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, async_get_db_with_lock, AsyncSession, get_async_db, EnsureArgExist, EnsurePathExist
 from app.core.config import settings
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE, Fold, unwrap_result, IOResultE
-from app.services.upload_service import process_folder_upload, file_service, archive_file_mapping
+from app.services.upload_service import process_folder_upload, file_service, archive_file_mapping, open_multi_archive_fs, FileVolumeMapping, async_multi_context
 from app.services.task_service import task_service, container_output, assert_runbale_task
 from app.models.docker_models import DockerImage
-from app.models.task_models import Task, TaskStatus, PortMapping, VolumeMapping, DeviceMapping, TaskConfigUpdate, FileVolumeMapping
+from app.models.task_models import Task, TaskStatus, PortMapping, VolumeMapping, DeviceMapping, TaskConfigUpdate
 from app.models.upload_models import UploadedFile
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
 from app.schemas.error_models import NotExistence
+from app.schemas.response_models import SseResponse, SseData, SseMessage, error_sse
 
 router = APIRouter()
 
@@ -127,16 +128,53 @@ async def start_task(
     user_name:      str = "zhangxueyou",
     task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id", filter=assert_runbale_task)),
     BUCKET: MinioBucket = Depends(get_minio),
-    volume_mappings: Optional[list[FileVolumeMapping]] = Depends(archive_file_mapping),
+    data_volumes: list[FileVolumeMapping] = Depends(archive_file_mapping),
 ):
     async def stream():
-        async with async_get_db_with_lock(task_service, task.id) as db_task:
-            db, lock_task = db_task
-            real_task: Task = result_into_response(lock_task)
-            x = await future_result_into_response(
-                task_service.start_task_sse(db, real_task, volume_mappings=volume_mappings)
+        async with async_multi_context([
+            async_get_db_with_lock(task_service, task.id),
+            open_multi_archive_fs(
+                minio_bucket=BUCKET,
+                archive_infos=data_volumes,
             )
-            async for sse_data in x:
+        ]) as db_task_files:
+            db_task, files     = db_task_files
+            db,      lock_task = db_task
+            if not is_successful(res :=
+                await FutureResultE.do(
+                    sse_stream
+                    async for handlers   in FutureResultE.from_result(files)
+                    async for real_task  in FutureResultE.from_result(lock_task)
+                    async for sse_stream in task_service.start_task_sse(
+                        db,
+                        BUCKET,
+                        real_task,
+                        volume_mappings=[
+                            {
+                                "local_path": handlers.get(mapping.file.file_name),
+                                "container_path": mapping.container_path,
+                                "mode": mapping.mode,
+                            }
+                            for mapping in data_volumes
+                        ],
+                    )
+                ).awaitable()
+            ):
+                yield SseMessage(
+                    data=SseResponse(
+                    resp_code=500,
+                    resp_msg="响应错误",
+                    data=SseData(
+                            task_run_id=task.id,
+                            task_name=task.name,
+                            task_type="once",
+                            user_name="user",
+                            detail=str(res.failure()),
+                        )
+                    )
+                ).model_dump_json()
+                return
+            async for sse_data in res.unwrap()._inner_value:
                 yield sse_data
     return EventSourceResponse(
         stream(),
@@ -164,10 +202,10 @@ async def stop_task(
     user_name:      str = "zhangxueyou",
     timeout:        int = 3,
     task: Task = Depends(EnsureExist(Task, alias="task_run_id", column="id")),
+    db: AsyncSession = Depends(get_async_db)
 ):
     logger.info(f"in stop {task_run_id}")
-    result = task_service.stop_task(task, timeout)
-    return result_into_response(result)
+    return await future_result_into_response(task_service.stop_task(db, task, timeout))
 
 # # 5. 删除任务
 # @router.delete("/{task_id}/", response_model=dict)

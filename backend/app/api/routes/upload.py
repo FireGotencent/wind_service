@@ -94,7 +94,7 @@ async def get_uploaded_folder(
     )
 
 
-@router.post("/list", status_code=status.HTTP_200_OK)
+@router.post("/fs/list", status_code=status.HTTP_200_OK)
 async def list_file_meta(
     file_id: str,
     db: AsyncSession = Depends(get_async_db),
@@ -108,7 +108,7 @@ async def list_file_meta(
         )
     )
 
-@router.post("/get", status_code=status.HTTP_200_OK)
+@router.post("/fs/get", status_code=status.HTTP_200_OK)
 async def get_file(
     file_id: str,
     file_path: str,
@@ -116,43 +116,49 @@ async def get_file(
     db: AsyncSession = Depends(get_async_db),
     BUCKET: MinioBucket = Depends(get_minio)
 ):
-    async def stream_data(file: AvaiableFile):
-        async with open_archive_fs(
-            file,
-            BUCKET,
-            settings.MINIO["data_source_bucket"],
-            file.file_name,
-        ) as dir:
-            if not is_successful(dir):
-                logger.error(f"下载文件{file_path}失败: {str(dir.failure())}")
-                return
-                # yield json.dumps({"status": "error", "msg": str(dir.failure())}, ensure_ascii=False)
-            full_path = Path(dir.unwrap() + '/' + file_path)
-            if not full_path.exists():
-                logger.error(f"{file.file_name}中不存在{file_path}")
-                return
-            async with aiofiles.open(full_path, mode="rb+") as handle:
-                while True:
-                    chunk = await handle.read(8192)
-                    yield chunk
-                    if await request.is_disconnected():
-                        break
-                    if not chunk:
-                        break
+    try:
+        async def stream_data(file: AvaiableFile):
+            async with open_archive_fs(
+                file,
+                BUCKET,
+                settings.MINIO["data_source_bucket"],
+                file.file_name,
+            ) as dir:
+                if not is_successful(dir):
+                    logger.error(f"下载文件{file_path}失败: {str(dir.failure())}")
+                    yield json.dumps({"status": "error", "msg": str(dir.failure())}, ensure_ascii=False)
+                    return
+                full_path = Path(str(dir.unwrap()))  /  file_path
+                if not full_path.exists():
+                    logger.error(f"{file.file_name}中不存在{file_path}")
+                    return
+                async with aiofiles.open(full_path, mode="rb+") as handle:
+                    while True:
+                        chunk = await handle.read(8192)
+                        yield chunk
+                        if await request.is_disconnected():
+                            break
+                        if not chunk:
+                            break
 
-    return await future_result_into_response(
-        file_service.get_avaiable_file(db, file_id)
-        .map(lambda file:
-            StreamingResponse(
-                stream_data(file),
-                headers={
-                    "Content-Disposition": f"attachment; filename={Path(file.file_name).name}"
-                }
+        return await future_result_into_response(
+            file_service.get_avaiable_file(db, file_id)
+            .map(lambda file:
+                StreamingResponse(
+                    stream_data(file),
+                    headers={
+                        "Content-Disposition": f"attachment; filename={file_path}"
+                    }
+                )
             )
         )
-    )
+    except Exception as e:
+        return JSONResponse(
+            status_code=500,
+            content={"message": f"服务器内部错误: {str(e)}"}
+        )
 
-@router.post("/put", status_code=status.HTTP_200_OK)
+@router.post("/fs/put", status_code=status.HTTP_200_OK)
 async def put_file(
     file_id: str,
     file: UploadFile,

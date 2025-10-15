@@ -5,16 +5,15 @@ import aiofiles.os
 import tempfile
 import zipfile
 
-from io import BytesIO
 from minio import Minio
 from minio.error import S3Error
 from io import BytesIO
 from pathlib import Path
-from typing import Optional
+from typing import Optional, IO
 from anyio.to_thread import run_sync
 
 from app.core.config import settings
-from app.core.type_alias import ResultE, safe, Success, Failure, future, IO
+from app.core.type_alias import ResultE, safe, Success, Failure, future
 from app.core.type_alias import is_successful, Any
 from app.utils import logger
 
@@ -90,6 +89,26 @@ class MinioBucket:
                 logger.exception(f"Fail to put {bucket}/{fnm}:")
                 self.__open__()
                 time.sleep(1)
+        return Failure(Exception(f"Fail to put {bucket}/{fnm}:"))
+
+    @future
+    async def async_fput(self, bucket, fnm, file_path, *args) -> ResultE['ObjectWriteResult']:
+        for _ in range(3):
+            try:
+                if not self.conn.bucket_exists(bucket):
+                    self.conn.make_bucket(bucket)
+
+                return Success(await run_sync(
+                self.conn.fput_object,
+                    bucket,    # bucket_name=
+                    fnm,       # object_name=
+                    file_path, # file_path=
+                    *args
+                ))
+            except Exception:
+                logger.exception(f"Fail to put {bucket}/{fnm}:")
+                self.__open__()
+                await asyncio.sleep(1)
         return Failure(Exception(f"Fail to put {bucket}/{fnm}:"))
 
     def rm(self, bucket, fnm):

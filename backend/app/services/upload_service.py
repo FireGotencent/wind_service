@@ -10,9 +10,10 @@ import aiofiles
 import asyncio
 import anyio
 
+from zipstream import AioZipStream
 from dataclasses import dataclass
 from pydantic import BaseModel
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, AsyncExitStack
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -45,7 +46,6 @@ def increment_suffix(input_string: str, suffix: str) -> str:
     match = re.search(pattern, input_string)
 
     if match:
-        print("match")
         # 如果匹配成功，提取括号中的数字
         current_number = int(match.group(1))
         # 将数字递增 1
@@ -55,7 +55,6 @@ def increment_suffix(input_string: str, suffix: str) -> str:
     elif input_string.endswith(f".{suffix}"):
         return f"{input_string[: -len(suffix)-1]}(1).{suffix}"
     else:
-        print("match end not")
         # 如果不匹配，直接在字符串末尾追加 "(1)"
         return f"{input_string}(1).{suffix}"
 
@@ -96,6 +95,7 @@ class AvaiableFile:
     def file_name(self) -> str:
         if self.uploaded_file:
             return Path(self.uploaded_file.file_path).name
+        logger.info(f"{self.upload_file}")
         return self.upload_file.filename
 
     @property
@@ -136,6 +136,18 @@ class AvaiableFile:
                 return Success(TarFile(uploaded_file=uploaded_file))
             case _:
                 return Failure(Exception("not supported filetype"))
+
+    @classmethod
+    def construct_from_db_multi(cls, uploaded_files: list[UploadedFile]) -> list['AvaiableFile']:
+        return result_into_response(
+            Fold.collect(
+                [
+                    cls.construct_from_db(uploadfile)
+                    for uploadfile in uploaded_files
+                ],
+                ResultE.from_value([])
+            )
+        )
 
     def read_content(self) -> ResultE[bytes]:
         raise NotImplementedError()
@@ -222,8 +234,19 @@ class ZipFile(AvaiableFile):
             logger.info(f"{res = }")
             return res
 
+    @staticmethod
+    @future
+    async def async_compress(source_dir: str, output_zip_path: str):
+        with open(output_zip_path, "wb+") as f:
+            return await run_sync(
+                safe(ZipFile.compress),
+                f,
+                source_dir
+            )
+
+    @staticmethod
     @safe
-    def compress(self, handle: IO, dir: str) -> int:
+    def compress(handle: IO, dir: str) -> int:
         """
         将指定目录下的所有文件压缩成 zip 并写入文件句柄
 
@@ -236,7 +259,6 @@ class ZipFile(AvaiableFile):
         """
         # 转换为 Path 对象
         dir_path = Path(dir)
-
         # 检查目录是否存在
         if not dir_path.exists():
             raise FileNotFoundError(f"目录不存在: {dir_path}")
@@ -244,17 +266,24 @@ class ZipFile(AvaiableFile):
         if not dir_path.is_dir():
             raise NotADirectoryError(f"路径不是目录: {dir_path}")
 
-        # 创建 zip 文件并写入文件句柄
-        with zipfile.ZipFile(handle, 'w', zipfile.ZIP_DEFLATED) as zipf:
-            # 遍历目录中的所有文件（包括子目录）
-            for path in dir_path.rglob('*'):
-                if Path(handle.name).name == path.name:
-                    continue
-                if path.is_file():
-                    # 计算在 zip 文件中的相对路径
-                    arcname = path.relative_to(dir_path)
-                    # 将文件添加到 zip 中
-                    zipf.write(path, arcname)
+        try:
+            # 创建 zip 文件并写入文件句柄
+            with zipfile.ZipFile(handle, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                # 遍历目录中的所有文件（包括子目录）
+                for path in dir_path.iterdir():
+                    if Path(handle.name).name == path.name:
+                        continue
+                    if path.is_file():
+                        # 计算在 zip 文件中的相对路径
+                        arcname = path.relative_to(dir_path)
+                        # 将文件添加到 zip 中
+                        zipf.write(path, arcname)
+                        logger.info(f"add {path} to zip file")
+                    else:
+                        logger.info(f"{Path(handle.name) = }")
+        except Exception as e:
+            logger.error(f"{e = }")
+            raise e
         return 0
 
     @future
@@ -381,6 +410,10 @@ class TarFile(AvaiableFile):
             # 恢复文件指针到原始位置
             file_handle.seek(current_position)
 
+    @future
+    async def pre_call(self, handle: IO, dir: str) -> ResultE[Any]:
+        return Success(1)
+
 def upload_file(file: AvaiableFile, BUCKET: Bucket) -> ResultE[UploadedFile]:
     return ResultE.do(
         uploaded_file
@@ -476,9 +509,37 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
                 return Failure(Exception(f"failed to put file {file.file_path}:  {e}"))
         return Reader(_put_file)
 
+    def upload_local_file(self, db: AsyncSession, BUCKET: MinioBucket, bucket_name: str, object_name: str, file_path: str):
+        return FutureResultE.do(
+            file_info
+            async for _         in FutureResultE.from_typecast(BUCKET.async_fput(bucket_name, object_name, file_path))
+            async for meta      in FutureResultE.from_typecast(BUCKET.get_object_metadata(bucket_name, object_name))
+            async for file_info in FutureResultE.from_typecast(
+                file_service.create(
+                    db,
+                    UploadedFile(file_path=object_name, file_size=meta["size"], file_hash=meta["etag"])
+                )
+            )
+        )
+
+    @future
+    async def upload_local_dir_as_zip(self, db: AsyncSession, BUCKET: MinioBucket, bucket_name: str, object_name: str, dir_path: str):
+        with tempfile.TemporaryDirectory(dir=settings.backend_temp_dir) as tempdir:
+            tempdir_path = Path(tempdir)
+            return (await FutureResultE.do(
+                uploaded_file
+                async for _ in FutureResultE.from_typecast(ZipFile.async_compress(dir_path, tempdir_path / 'output.zip'))
+                async for uploaded_file in self.upload_local_file(
+                    db,
+                    BUCKET,
+                    bucket_name,
+                    get_path_in_bucket(object_name, "zip", lambda loc: BUCKET.obj_exist(settings.MINIO["data_source_bucket"], loc)),
+                    str(tempdir_path  / 'output.zip')
+                )
+            ).awaitable())._inner_value
+
 
 file_service = FileService(UploadedFile)
-
 
 
 @asynccontextmanager
@@ -505,7 +566,7 @@ async def open_archive_fs(
         ResultE[str]: 解压后的目录路径
     """
     try:
-        with tempfile.TemporaryDirectory() as tempdir:
+        with tempfile.TemporaryDirectory(dir=settings.backend_temp_dir) as tempdir:
             # 使用TempMinioFile下载归档文件
             async with TempMinioFile(
                 minio_bucket,
@@ -514,19 +575,22 @@ async def open_archive_fs(
                 tempdir,
                 mode=mode
             ) as file_handle:
-                if not is_successful(file_handle):
-                    logger.error(Exception(f"Failed to download file: {file_handle.failure()}"))
-                    unwrap_result(file_handle)
+                if not is_successful(res :=
+                    await FutureResultE.do(
+                        handle
+                        async for handle in FutureResultE.from_result(file_handle)
+                        async for _      in FutureResultE.from_typecast(file.pre_call(handle, tempdir))
+                    ).awaitable()
+                ):
+                    yield res
                     return
-                handle = file_handle.unwrap()
-
-                unwrap_result((await file.pre_call(handle, tempdir))._inner_value)
+                handle = res.unwrap()._inner_value
                 handle.seek(0)
                 yield Success(tempdir)
 
 
             if update is not None:
-                with tempfile.NamedTemporaryFile("wb+", dir="/tmp") as f:
+                with tempfile.NamedTemporaryFile("wb+", dir=settings.backend_temp_dir) as f:
                     unwrap_result(
                         (
                             await FutureResultE.do(
@@ -539,7 +603,8 @@ async def open_archive_fs(
 
     except Exception as e:
         logger.error(f"Error in open_archive_fs context: {e}")
-        raise Exception(f"in context open_archive_fs failed for: {e}")
+        logger.error(f"{file = }")
+        raise Exception(f"in context open_archive_fs failed for: {type(e)} {e}")
         # yield Failure(e)
 
 @asynccontextmanager
@@ -579,7 +644,6 @@ class FileVolumeMapping:
     container_path: str
     mode:           str = "rw"
 
-
 class FileVolumeMappingArg(BaseModel):
     file_id: str
     container_path: str
@@ -590,8 +654,8 @@ async def archive_file_mapping(
     volume_mappings: list[FileVolumeMappingArg] = Body(...),
 ) -> list[FileVolumeMapping]:
     files = result_into_response(
-            (await file_service.get_multi(db, [mapping.file_id for mapping in volume_mappings]).awaitable())._inner_value
-        )
+        (await file_service.get_multi(db, [mapping.file_id for mapping in volume_mappings]).awaitable())._inner_value
+    )
     return [
         FileVolumeMapping(
             file=unwrap_result(AvaiableFile.construct_from_db(file)),
@@ -600,3 +664,31 @@ async def archive_file_mapping(
         )
         for file, mapping in zip(files, volume_mappings)
     ]
+
+@asynccontextmanager
+async def async_multi_context(contexts):
+    async with AsyncExitStack() as stack:
+        contexts = await asyncio.gather(*( stack.enter_async_context(context) for context in contexts ))
+        yield contexts
+
+@asynccontextmanager
+async def open_multi_archive_fs(
+    minio_bucket: MinioBucket,
+    archive_infos: list[FileVolumeMapping],
+    update: Optional[Callable[[Any], Any]] = None
+):
+    async with async_multi_context(
+            open_archive_fs(
+                minio_bucket=minio_bucket,
+                file=archive_info.file,
+                bucket_name=settings.MINIO["data_source_bucket"],
+                object_name=archive_info.file.file_name,
+                update=update,
+            )
+            for archive_info in archive_infos
+    ) as files:
+        yield Fold.collect(files, ResultE.from_value([])).map(lambda dirs:{
+            archive.file.file_name: Path(dir) / archive.file.file_name
+            for dir, archive in zip(dirs, archive_infos)
+        })
+

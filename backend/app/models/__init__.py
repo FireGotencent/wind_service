@@ -10,13 +10,13 @@ class TableBase(SQLModel):
     created_at: datetime.datetime = Field(default_factory=datetime.datetime.now, nullable=False)
     updated_at: datetime.datetime = Field(default_factory=datetime.datetime.now, nullable=False)
 
-    @field_serializer('created_at')
-    def serialize_creattime(self, dt: datetime.datetime, _):
-        return dt.isoformat()
+    # @field_serializer('created_at')
+    # def serialize_creattime(self, dt: datetime.datetime, _):
+        # return dt.isoformat()
 
-    @field_serializer('updated_at')
-    def serialize_updatetime(self, dt: datetime.datetime, _):
-        return dt.isoformat()
+    # @field_serializer('updated_at')
+    # def serialize_updatetime(self, dt: datetime.datetime, _):
+        # return dt.isoformat()
 
 # Shared properties
 class UserBase(SQLModel):
