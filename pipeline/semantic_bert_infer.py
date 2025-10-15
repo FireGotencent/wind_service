@@ -33,8 +33,7 @@ def load_model_and_data(
     return model, tokenizer, val_dataset
 
 
-def predict_dataset(model, tokenizer, dataset, output_file="output.jsonl"):
-    file_name = f"{OUTPUT_PATH}/{output_file}"
+def predict_dataset(model, tokenizer, dataset, file_name="output.jsonl"):
     with open(file_name, "w", encoding="utf-8") as f:
         for i in range(0, len(dataset)):
             batch_texts = dataset[i]["posts"]

@@ -14,12 +14,19 @@
 * `TARGET_FILE`（可选，默认 `output.jsonl`）: 输出文件名（写入 `OUTPUT_PATH` 下）。
 
 ### ① 环境变量（控制参数）
-| 变量名          |           是否必填 | 示例值         | 说明                          |
-| --------------- | -----------------: | -------------- | ----------------------------- |
-| `ATTACK_METHOD` |                 是 | `TEXTBUGGER`   | 指定攻击算法类型              |
-| `PROB`          |            默认0.2 | `0.15`         | 扰动强度                      |
-| `DATA_FILE`     |  默认`input.jsonl` | `input.jsonl`  | 相对于 `DATA_PATH` 的输入文件 |  |
-| `TARGET_FILE`   | 默认`output.jsonl` | `output.jsonl` | 输出文件名                    |
+| 变量名（环境变量）                  |         是否必填         |            示例值 | 说明                                      |
+| -------------------------- | :------------------: | -------------: | --------------------------------------- |
+| `TEXT_ATTACK_METHOD`       |           是          |   `TEXTBUGGER` | 指定攻击算法类型（详见下面的枚举）                       |
+| `TEXT_PROB`                |       否（默认 0.2）      |         `0.15` | 扰动强度/概率（float），用于字符/词替换的概率              |
+| `TEXT_OPE_TIMES`           |        否（默认 5）       |            `5` | 针对某些算法的操作次数（integer / float）            |
+| `TEXT_DATA_FILE`           |  否（默认 `input.jsonl`） |  `input.jsonl` | 相对于 `DATA_PATH` 的输入文件名或路径（JSONL）        |
+| `TEXT_FILE_TYPE`           |           否          |        `jsonl` | 输入文件类型（当前实现未显式使用，但保留以兼容 loader）         |
+| `TEXT_TARGET_FILE`         | 否（默认 `output.jsonl`） | `output.jsonl` | 输出结果写入 `OUTPUT_PATH/<TEXT_TARGET_FILE>` |
+| `TEXT_GENETIC_POPULATION`  |       否（默认 12）       |           `12` | 遗传算法种群大小（仅 `GENETIC` 使用）                |
+| `TEXT_GENETIC_GENERATIONS` |        否（默认 6）       |            `6` | 遗传算法代数（仅 `GENETIC` 使用）                  |
+| `TEXT_GENETIC_KEEP_TOP`    |        否（默认 3）       |            `3` | 每代保留的最优个体数（仅 `GENETIC` 使用）              |
+| `TEXT_GENETIC_SEED`        |       否（默认 42）       |           `42` | 随机种子（仅 `GENETIC` 使用）                    |
+
 
 ### ② 持久文件
 * 位置：`resources/INPUT/DATA/<DATA_FILE>`。
@@ -42,8 +49,24 @@
 示例：
 
 ```
-ATTACK_METHOD=TEXTBUGGER
-PROB=0.15
-DATA_FILE=input.jsonl
-TARGET_FILE=output_textbugger.jsonl
+# 字符级攻击
+export TEXT_ATTACK_METHOD=TEXTBUGGER
+export TEXT_PROB=0.15
+export TEXT_DATA_FILE=input.jsonl
+export TEXT_TARGET_FILE=output_textbugger.jsonl
+# 同义词替换攻击
+export TEXT_ATTACK_METHOD=TEXT_FOOLER
+export TEXT_PROB=0.2
+export PROB=0.2         # 可选（代码中某些分支使用 PROB）
+export TEXT_DATA_FILE=input.jsonl
+export TEXT_TARGET_FILE=output_textfooler.jsonl
+# 遗传算法攻击
+export TEXT_ATTACK_METHOD=GENETIC
+export TEXT_PROB=0.2
+export TEXT_GENETIC_POPULATION=20
+export TEXT_GENETIC_GENERATIONS=10
+export TEXT_GENETIC_KEEP_TOP=5
+export TEXT_GENETIC_SEED=2025
+export TEXT_DATA_FILE=input.jsonl
+export TEXT_TARGET_FILE=output_genetic.jsonl
 ```

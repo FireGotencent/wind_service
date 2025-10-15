@@ -19,17 +19,17 @@ class DockerWrapper:
             # 0.解压获取数据
             lh = LifeCycleHelper()
             unzip_res = lh.get_resource()
-            lh.print_sse(info=unzip_res)
+            LOGGER.info(unzip_res)
             check_res = lh.check_resource()
-            lh.print_sse(info=check_res)
+            LOGGER.info(check_res)
 
             # 1.执行相关攻击算法
             event_type, res = self.func()
-            lh.print_sse(info=res, event=event_type)
+            LOGGER.info(res)
 
             # x.压缩输出数据
             zip_res = lh.save_resource()
-            lh.print_sse(info=zip_res)
+            LOGGER.info(zip_res)
 
             return lh.get_sse(info=res, event=event_type)
         except Exception as e:

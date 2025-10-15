@@ -107,3 +107,39 @@ def write_env_file(
                 pass
 
     return env_path
+
+
+from contextlib import contextmanager
+
+def _ensure_str_dict(d: Dict) -> Dict[str, str]:
+    return {str(k): ("" if v is None else str(v)) for k, v in d.items()}
+@contextmanager
+def temporary_env(env_vars: Dict[str, object]):
+    """
+    上下文管理器：临时设置 os.environ 中的变量，退出时恢复原来的值（或删除新设置的）。
+    用法：
+        with temporary_env({"A": "1", "B": 2}):
+            # 在这里 os.environ["A"] == "1", os.environ["B"] == "2"
+        # 出上下文后，恢复进入上下文前的环境
+    """
+    env_vars = _ensure_str_dict(env_vars)
+
+    # 保存原始值（用 None 代表原本不存在）
+    original = {}
+    for k in env_vars.keys():
+        original[k] = os.environ.get(k, None)
+
+    try:
+        # 设置新值
+        for k, v in env_vars.items():
+            os.environ[k] = v
+        yield
+    finally:
+        # 恢复原始值
+        for k, old in original.items():
+            if old is None:
+                # 原本不存在 -> 删除现在的（如果存在）
+                if k in os.environ:
+                    del os.environ[k]
+            else:
+                os.environ[k] = old

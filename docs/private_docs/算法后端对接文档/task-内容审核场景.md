@@ -11,22 +11,23 @@
 ###  环境变量详细说明
 程序通过 `load_env_vars(ENV_KEY_LIST)` 读取下列环境变量：
 
-* `TASK_METHOD`（必填）: 指定任务方法，支持枚举 `TaskMethod` 中的值。
+* `CONTENT_TASK_METHOD`（必填）: 指定任务方法，支持枚举 `TaskMethod` 中的值。
 
   * 可选值：`REVIEW`, `SEMANTIC`
-* `MODEL_FILE`（可选）: 模型文件或模型路径（相对 `MODEL_PATH` 或绝对路径），用于加载推理模型。
-* `DATA_FILE`（可选，默认 `input.jsonl`）: 相对于 `DATA_PATH` 的输入文件名或路径。读取一个包含 `posts` 字段的 JSONL 文件。
-* `TARGET_FILE`（可选，默认 `output.jsonl`）: 输出文件名（写入 `OUTPUT_PATH` 下）。
+* `CONTENT_MODEL_FILE`（可选）: 模型文件或模型路径（相对 `MODEL_PATH` 或绝对路径），用于加载推理模型。
+* `CONTENT_DATA_FILE`（可选，默认 `input.jsonl`）: 相对于 `DATA_PATH` 的输入文件名或路径。读取一个包含 `posts` 字段的 JSONL 文件。
+* `CONTENT_TARGET_FILE`（可选，默认 `output.jsonl`）: 输出文件名（写入 `OUTPUT_PATH` 下）。
 
 
 ### ① 环境变量
 
-| 变量名        | 是否必填 | 示例值               | 说明                             |
-| ------------- | -------: | -------------------- | -------------------------------- |
-| `TASK_METHOD` |       是 | `REVIEW`             | 选择任务：`REVIEW` 或 `SEMANTIC` |
-| `MODEL_FILE`  |       否 | `bert_content_audit` | 指向模型路径或预训练标识         |
-| `DATA_FILE`   |       否 | `input.jsonl`        | 相对 `DATA_PATH` 的输入文件      |
-| `TARGET_FILE` |       否 | `output.jsonl`       | 输出文件名（写入 `OUTPUT_PATH`） |
+| 变量名                   | 是否必填 | 示例值                   | 说明                            |
+| --------------------- | :--: | --------------------- | ----------------------------- |
+| `CONTENT_TASK_METHOD` |   是  | `REVIEW` / `SEMANTIC` | 选择任务类型（必须与 `TaskMethod` 枚举一致） |
+| `CONTENT_MODEL_FILE`  |   否  | `bert_chinese`        | 模型标识或相对路径（相对于 `MODEL_PATH`）   |
+| `CONTENT_DATA_FILE`   |   否  | `input.jsonl`         | 相对 `DATA_PATH` 的输入 JSONL 文件名  |
+| `CONTENT_TARGET_FILE` |   否  | `output.jsonl`        | 输出文件名（写入 `OUTPUT_PATH`）       |
+
 
 ### ② 持久文件
 

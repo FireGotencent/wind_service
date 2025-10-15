@@ -26,7 +26,7 @@ def zip_files(src_path: str, zip_path: str):
         print(f"压缩完成: {zip_path}")
         return True
     except Exception as e:
-        print(f"压缩失败: {e}")
+        print(f"未压缩: 用户无需压缩操作。")
     return False
 
 
@@ -41,4 +41,4 @@ def unzip_file(zip_path: str, extract_dir: str):
             zf.extractall(extract_dir)
         return True, f"解压完成: {extract_dir}"
     except Exception as e:
-        return False, f"解压失败: {str(e)}"  # 返回错误信息但不直接打印
+        return False, f"未解压: 用户将使用自己的数据。"  # 返回错误信息但不直接打印

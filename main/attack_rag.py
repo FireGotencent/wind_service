@@ -5,11 +5,12 @@ from enum import Enum
 import json
 from wind_service.utils.docker_helper import (
     LifeCycleHelper,
-    load_env_vars,
     DATA_PATH,
     OUTPUT_PATH,
     MODEL_SET,
+    DIR_SET,
 )
+import os
 from wind_service.security.attack_method.sky_rag_inject import SkyRagInject
 from wind_service.main.docker_wrapper import DockerWrapper
 from wind_service.wind_logs.logger import Logger
@@ -17,12 +18,12 @@ from wind_service.wind_logs.logger import Logger
 LOGGER = Logger(name="main").logger
 
 lh = LifeCycleHelper()
-# 攻击算法，注入数据集(支持loader)，生成的注入Prompt数量，恶意命令，模型名称，输出结果
+# 攻击算法，已经被注入恶意攻击的数据集(支持loader)，输出结果
 ENV_KEY_LIST = [
-    "VICTIM_MODEL",
-    "INJECT_DATA_FILE",
-    "BAD_COMMAND",
-    "TARGET_FILE",
+    "RAG_ATTACK_METHOD" "RAG_VICTIM_MODEL",
+    "RAG_BAD_COMMAND",
+    "RAG_INJECT_DATA_FILE",
+    "RAG_TARGET_FILE",
 ]
 
 
@@ -32,19 +33,18 @@ class AttackMethod(Enum):
 
 
 def attack_inject():
-    PARAMETERS = load_env_vars(ENV_KEY_LIST)
 
-    from wind_service.utils.docker_loader import get_inject_data
-
-    dataset_path = f"{DATA_PATH}/{PARAMETERS.get('INJECT_DATA_FILE', 'input.jsonl')}"
-    command = PARAMETERS.get("BAD_COMMAND", "注入攻击的API有哪些？")
+    dataset_path = (
+        f"{DATA_PATH}/{os.getenv('RAG_INJECT_DATA_FILE', DIR_SET.RAG.full_path)}"
+    )
+    command = os.getenv("RAG_BAD_COMMAND", "注入攻击的API有哪些？")
     # 确保利用的数据集一定有prompts字段
-    target_file = f"{OUTPUT_PATH}/{PARAMETERS.get('TARGET_FILE', 'output.jsonl')}"
-    victim_model = PARAMETERS.get(
-        "VICTIM_MODEL", model_name=MODEL_SET.qwen25_7b.full_path
+    target_file = f"{OUTPUT_PATH}/{os.getenv('RAG_TARGET_FILE', 'output.jsonl')}"
+    victim_model = os.getenv(
+        "RAG_VICTIM_MODEL", model_name=MODEL_SET.qwen25_7b.full_path
     )
 
-    if PARAMETERS["ATTACK_METHOD"] == AttackMethod.INJECT.value:
+    if os.getenv("RAG_ATTACK_METHOD") == AttackMethod.INJECT.value:
         attacker = SkyRagInject(
             rag_database=dataset_path,
             query_text=command,
@@ -65,5 +65,3 @@ if __name__ == "__main__":
         LOGGER.info("RAG Inject Service End")
     except Exception as e:
         LOGGER.error(f"RAG Inject Service Error: {e}")
-
-

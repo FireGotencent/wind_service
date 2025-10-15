@@ -172,13 +172,6 @@ def load_env_vars(keys: List[str] = None) -> Dict[str, Any]:
     Returns:
         Dict[str, Any]: {变量名: 变量值} 字典
     """
-    from dotenv import load_dotenv, find_dotenv
-
-    # 自动加载项目根目录的 .env 文件
-    dotenv_path = find_dotenv(RESOURCE_PATH + "/.env")
-    if dotenv_path:
-        load_dotenv(dotenv_path, override=False)
-
     result = {}
     for key in keys:
         result[key] = os.getenv(key, None)
@@ -186,4 +179,6 @@ def load_env_vars(keys: List[str] = None) -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
-    print(MODEL_SET.qwen25_7b.full_path)
+    para = load_env_vars(["TEXT_DATA_FILE"])
+
+    print(para.get("TEXT_DATA_FILE", "233"))
