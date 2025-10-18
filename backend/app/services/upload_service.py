@@ -105,24 +105,13 @@ class AvaiableFile:
         return self.upload_file.filename
 
     @staticmethod
-    def construct_unsafe(upload_file: UploadFile) -> 'AvaiableFile':
-        filename: str = upload_file.filename
-        match filename:
-            case _ if filename.endswith(".zip"):
-                return ZipFile(upload_file)
-            case _ if filename.endswith(".tar"):
-                return TarFile(upload_file)
-            case _:
-                raise Exception(f"not supported filetype: {filename}")
-
-    @staticmethod
     def construct(upload_file: UploadFile) -> ResultE['AvaiableFile']:
         filename: str = upload_file.filename
         match filename:
             case _ if filename.endswith(".zip"):
-                return Success(ZipFile(upload_file))
+                return ZipFile.construct_veirfy(upload_file).map(ZipFile)
             case _ if filename.endswith(".tar"):
-                return Success(TarFile(upload_file))
+                return TarFile.construct_veirfy(upload_file).map(TarFile)
             case _:
                 return Failure(Exception("not supported filetype"))
 
@@ -131,9 +120,9 @@ class AvaiableFile:
         filename: str = uploaded_file.file_path
         match filename:
             case _ if filename.endswith(".zip"):
-                return Success(ZipFile(uploaded_file=uploaded_file))
+                return ZipFile.construct_db_veirfy(uploaded_file).map(lambda file: ZipFile(uploaded_file=file))
             case _ if filename.endswith(".tar"):
-                return Success(TarFile(uploaded_file=uploaded_file))
+                return TarFile.construct_db_veirfy(uploaded_file).map(lambda file: TarFile(uploaded_file=file))
             case _:
                 return Failure(Exception("not supported filetype"))
 
@@ -152,6 +141,14 @@ class AvaiableFile:
     def read_content(self) -> ResultE[bytes]:
         raise NotImplementedError()
 
+    async def async_read_as_stream(self, size: int):
+        while True:
+            chunk = await self.upload_file.read(size)
+            if chunk:
+                yield chunk
+            else:
+                break
+
     def file_type(self) -> str:
         raise NotImplementedError()
 
@@ -164,7 +161,16 @@ class AvaiableFile:
     def after_call(self, handle: IO, dir: str) -> Future[ResultE[Any]]:
         raise NotImplementedError()
 
+    @classmethod
+    def construct_veirfy(cls, uploadfile: UploadFile) -> ResultE[UploadFile]:
+        return ResultE.from_value(uploadfile)
+
+    @classmethod
+    def construct_db_veirfy(cls, uploadfile: UploadedFile) -> ResultE[UploadedFile]:
+        return ResultE.from_value(uploadfile)
+
 class ZipFile(AvaiableFile):
+
     def file_type(self):
         return "zip"
 
@@ -442,6 +448,28 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
             .map(lambda res: res.bind(AvaiableFile.construct_from_db))
         )
 
+    def upload_file_stream(
+        self,
+        db: AsyncSession,
+        BUCKET: MinioBucket,
+        file: UploadFile,
+        bucket_name: str,
+        object_name: str,
+    ):
+        return FutureResultE.do(
+            update
+            async for avaiablefile  in FutureResultE.from_result(AvaiableFile.construct(file))
+            async for _             in FutureResultE.from_typecast(BUCKET.async_put_stream(bucket_name, object_name, avaiablefile.async_read_as_stream(20 * 1024 * 1024)))
+            async for uploaded_file in FutureResultE.from_typecast(
+                self.create(db, UploadedFile(
+                    file_path=avaiablefile.file_path,
+                    file_size=0,
+                    file_hash='',
+                ))
+            )
+            async for update        in self.update_meta(db, BUCKET, uploaded_file)
+        )
+
     @future
     async def list_meta(self, BUCKET: MinioBucket, file: AvaiableFile) -> ResultE[Any]:
         async with TempMinioFile(
@@ -458,7 +486,7 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
                     .awaitable()
             )._inner_value
 
-    def update_meta(self, BUCKET: MinioBucket, db: AsyncSession, file: UploadedFile) -> FutureResultE[UploadedFile]:
+    def update_meta(self, db: AsyncSession, BUCKET: MinioBucket, file: UploadedFile) -> FutureResultE[UploadedFile]:
         def new_obj(obj, size, etag):
             obj.file_size = size
             obj.file_hash = etag
@@ -488,7 +516,7 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
                 else:
                     break
 
-    def put_file(self, BUCKET: MinioBucket, file: AvaiableFile, upload_file: UploadFile):
+    def put_file_to_archive(self, BUCKET: MinioBucket, file: AvaiableFile, upload_file: UploadFile):
         @future
         async def _put_file(update) -> ResultE[Any]:
             try:

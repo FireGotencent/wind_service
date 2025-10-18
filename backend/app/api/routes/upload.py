@@ -6,7 +6,7 @@ import aiofiles
 import json
 
 from contextlib import asynccontextmanager
-from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status, Request
+from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status, Request, Body
 from fastapi.responses import StreamingResponse, JSONResponse
 from pathlib import Path
 
@@ -28,8 +28,9 @@ router = APIRouter()
 @router.post("/upload-folder", response_model=UploadedFolderResponse, status_code=status.HTTP_201_CREATED)
 async def upload_folder(
     file: UploadFile,
+    user: str = Body('user'),
     db: AsyncSession = Depends(get_async_db),
-    BUCKET: MinioBucket = Depends(get_minio)
+    BUCKET: MinioBucket = Depends(get_minio),
 ):
     if not file.filename:
         raise HTTPException(
@@ -42,13 +43,9 @@ async def upload_folder(
             detail="Exceed the maximum length of file name!"
         )
 
-    result = FutureResultE.do(
-        file_info
-        async for file in FutureResultE.from_result(AvaiableFile.construct(file))
-        async for file_info in
-                process_folder_upload(file, db, BUCKET)
+    return await future_result_into_response(
+        file_service.upload_file_stream(db, BUCKET, file, settings.MINIO["data_source_bucket"], file.filename)
     )
-    return await future_result_into_response(result)
 
 @router.get("/uploaded-folders", response_model=list[UploadedFolderResponse])
 async def get_uploaded_folders(
@@ -166,7 +163,7 @@ async def put_file(
     BUCKET: MinioBucket = Depends(get_minio)
 ):
     def update_hash(uploaded_file: UploadedFile):
-        return file_service.update_meta(BUCKET, db, uploaded_file)
+        return file_service.update_meta(db, BUCKET, uploaded_file)
 
     return await future_result_into_response(
         FutureResultE.do(
@@ -176,7 +173,7 @@ async def put_file(
                 .map(lambda res: res.bind(AvaiableFile.construct_from_db))
             )
             async for _ in FutureResultE.from_typecast(
-                file_service.put_file(
+                file_service.put_file_to_archive(
                     BUCKET,
                     avaiablefile,
                     file

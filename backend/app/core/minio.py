@@ -1,3 +1,4 @@
+import io
 import time
 import asyncio
 import aiofiles
@@ -13,8 +14,8 @@ from typing import Optional, IO
 from anyio.to_thread import run_sync
 
 from app.core.config import settings
-from app.core.type_alias import ResultE, safe, Success, Failure, future
-from app.core.type_alias import is_successful, Any
+from app.core.type_alias import ResultE, safe, Success, Failure, future, future_safe
+from app.core.type_alias import is_successful, Any, Fold, FutureResultE
 from app.utils import logger
 
 
@@ -110,6 +111,58 @@ class MinioBucket:
                 self.__open__()
                 await asyncio.sleep(1)
         return Failure(Exception(f"Fail to put {bucket}/{fnm}:"))
+
+    @future
+    async def async_put(self, bucket, fnm, binary, *args) -> ResultE['ObjectWriteResult']:
+        for _ in range(3):
+            try:
+                if not self.conn.bucket_exists(bucket):
+                    self.conn.make_bucket(bucket)
+
+                return Success( await run_sync(
+                    self.conn.put_object,
+                    bucket,
+                    fnm,
+                    BytesIO(binary),
+                    len(binary),
+                    *args
+                ))
+            except Exception:
+                logger.exception(f"Fail to put {bucket}/{fnm}:")
+                self.__open__()
+                await asyncio.sleep(1)
+        return Failure(Exception(f"Fail to put {bucket}/{fnm}:"))
+
+    @future_safe
+    async def prepare_bucket(self, bucket: str):
+        if not await run_sync(self.conn.bucket_exists, bucket):
+            await run_sync(self.conn.make_bucket, bucket)
+
+    @future
+    async def async_put_stream(self, bucket, fnm, async_stream, *args):
+        result = (await FutureResultE.do(
+            _
+            async for _ in self.prepare_bucket(bucket)
+            async for _ in FutureResultE.from_typecast(self.async_put(bucket, fnm, b''))
+        ).awaitable())._inner_value
+        if not is_successful(result):
+            return result
+        return Fold.collect(
+           [
+                await run_sync(
+                    safe(self.conn.append_object),
+                    bucket,                            # bucket_name=
+                    fnm,                               # object_name=
+                    io.BytesIO(data),   # data=
+                    len(data),                    # length=
+                        None,
+                        None,
+                        None
+                )
+                async for data in async_stream
+            ],
+            ResultE.from_value([])
+        )
 
     def rm(self, bucket, fnm):
         try:
