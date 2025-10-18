@@ -1,4 +1,5 @@
 import os
+import pathlib
 import secrets
 import warnings
 from typing import Annotated, Any, Literal
@@ -123,13 +124,19 @@ class Settings(BaseSettings):
         "host": os.environ.get("MINIO_HOST", "minio:9000"),
         "user": os.environ.get("MINIO_USER", "admin"),
         "password": os.environ.get("MINIO_PASSWORD", "admin-fengyu"),
-        "data_source_bucket": "data-source"
+        "data_source_bucket": "data-source",
+        "model_bucket": "models",
+        "dataset_bucket": "dataset",
     }
 
-    image_fs_timeout: int = 600
-    backend_network: str = "wind_service_backend"
+
+    def get_minio_user_upload_model_name(self, user: str, model_name: str, file_name: str):
+        return  f"user-models/uploads/user_{user}/model_{model_name}/{file_name}"
+
+    image_fs_timeout:      int = 600
+    backend_network:       str = "wind_service_backend"
     container_name_prefix: str = "wind_service_"
-    backend_temp_dir: str="/tmp/wind_service_backend/"
+    backend_temp_dir:      str = "/tmp/wind_service_backend/"
 
 
 settings = Settings()  # type: ignore

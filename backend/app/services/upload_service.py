@@ -23,7 +23,7 @@ from sqlalchemy.sql.operators import op
 from anyio.to_thread import run_sync
 
 from app.utils import logger, settings
-from app.models.upload_models import UploadedFile
+from app.models.upload_models import UploadedFile, UploadedFileType
 from app.api.deps import get_minio, MinioBucket, Bucket, AsyncSession, get_async_db
 from app.core.type_alias import ResultE, Success, safe, Failure, future, Any, IO, Optional, Future, ReaderFutureResultE, Reader, Fold, IOResultE
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE
@@ -64,23 +64,6 @@ def get_path_in_bucket(name: str, suffix: str, exist_in_bucket: Callable[[str], 
     while exist_in_bucket(location):
         location = increment_suffix(location, suffix)
     return location
-
-def save_uploaded_file(filename: str, content: bytes, BUCKET: Bucket, suffix: str = 'zip') -> ResultE[UploadedFile]:
-    # MAX_FILE_NUM_PER_USER = int(os.environ.get('MAX_FILE_NUM_PER_USER', 0))
-    path = get_path_in_bucket(
-        filename,
-        suffix,
-        lambda loc: BUCKET.obj_exist(settings.MINIO["data_source_bucket"], loc)
-    )
-    return ResultE.do(
-        UploadedFile(
-            file_path=result.object_name,
-            file_size=len(content),
-            file_hash=result.etag
-        )
-        for result in BUCKET.put(settings.MINIO["data_source_bucket"], path, content)
-    )
-
 
 class AvaiableFile:
     def __init__(
@@ -138,9 +121,6 @@ class AvaiableFile:
             )
         )
 
-    def read_content(self) -> ResultE[bytes]:
-        raise NotImplementedError()
-
     async def async_read_as_stream(self, size: int):
         while True:
             chunk = await self.upload_file.read(size)
@@ -173,28 +153,6 @@ class ZipFile(AvaiableFile):
 
     def file_type(self):
         return "zip"
-
-    @safe
-    def read_content(self) -> bytes:
-        """
-        判断上传的文件是否为 ZIP 格式。
-
-        参数:
-            file (UploadFile): 用户上传的文件对象。
-
-        返回:
-            bool: 如果是 ZIP 文件返回 True，否则返回 False。
-        """
-        # 读取文件内容
-        content = self.upload_file.file.read()
-
-        # 使用 BytesIO 将内容包装为类似文件的对象
-        with BytesIO(content) as buffer:
-            # 使用 zipfile 检查是否为有效的 ZIP 文件
-            is_zip = zipfile.is_zipfile(buffer)
-            if not is_zip:
-                raise Exception(f"{self.file_name} is not valid {self.file_type()} file")
-            return content
 
 
     def _list_meta(self, handle: IO) -> ResultE[list[Any]]:
@@ -311,7 +269,7 @@ class ZipFile(AvaiableFile):
             async for b in FutureResultE.from_typecast(Future(
                     run_sync(
                         bucket.unwrap().fput,
-                        settings.MINIO["data_source_bucket"],
+                        self.uploaded_file.type.get_bucket_name(),
                         self.file_name,
                         handle.name
                     )
@@ -326,10 +284,6 @@ class TarFile(AvaiableFile):
 
     def is_valid_file(self) -> bool:
         return True
-
-    @safe
-    def read_content(self) -> bytes:
-        return self.upload_file.file.read()
 
     def _list_meta(self, handle: IO) -> ResultE[Any]:
         try:
@@ -420,26 +374,6 @@ class TarFile(AvaiableFile):
     async def pre_call(self, handle: IO, dir: str) -> ResultE[Any]:
         return Success(1)
 
-def upload_file(file: AvaiableFile, BUCKET: Bucket) -> ResultE[UploadedFile]:
-    return ResultE.do(
-        uploaded_file
-        for content in file.read_content()
-        for uploaded_file in save_uploaded_file(
-            file.file_name,
-            content,
-            BUCKET,
-            file.file_type()
-        ).alt(lambda err: Exception(f"failed to save file due to {err}"))
-    )
-
-def process_folder_upload(file: AvaiableFile, db: AsyncSession, BUCKET: Bucket) -> FutureResultE[UploadedFile]:
-    return FutureResultE.do(
-        file_info
-        async for uploaded_file in FutureResultE.from_result(upload_file(file, BUCKET))
-        async for file_info in FutureResultE.from_typecast(file_service.create(db, uploaded_file))
-    )
-
-
 class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
 
     def get_avaiable_file(self, db: AsyncSession, file_id: str) -> FutureResultE[Any]:
@@ -453,6 +387,7 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
         db: AsyncSession,
         BUCKET: MinioBucket,
         file: UploadFile,
+        filetype: UploadedFileType,
         bucket_name: str,
         object_name: str,
     ):
@@ -462,9 +397,10 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
             async for _             in FutureResultE.from_typecast(BUCKET.async_put_stream(bucket_name, object_name, avaiablefile.async_read_as_stream(20 * 1024 * 1024)))
             async for uploaded_file in FutureResultE.from_typecast(
                 self.create(db, UploadedFile(
-                    file_path=avaiablefile.file_path,
+                    file_path=object_name,
                     file_size=0,
                     file_hash='',
+                    type=filetype,
                 ))
             )
             async for update        in self.update_meta(db, BUCKET, uploaded_file)
@@ -472,14 +408,15 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
 
     @future
     async def list_meta(self, BUCKET: MinioBucket, file: AvaiableFile) -> ResultE[Any]:
+        logger.info(f"{file.uploaded_file.type.get_bucket_name() = }")
         async with TempMinioFile(
             BUCKET,
-            settings.MINIO["data_source_bucket"],
-            file.file_name,
+            file.uploaded_file.type.get_bucket_name(),
+            file.file_path,
             mode="rb+"
         ) as result_f:
             if not is_successful(result_f):
-                return result_f.alt(lambda err: Exception(f"failed to open {file.file_name}: {err}"))
+                return result_f.alt(lambda err: Exception(f"failed to open {file.file_path}: {err}"))
             handle = unwrap_result(result_f)
             return (await file
                     .list_meta(handle)
@@ -491,11 +428,12 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
             obj.file_size = size
             obj.file_hash = etag
             return obj
+        logger.info(f"{file = }")
         return FutureResultE.do(
             final
             async for meta in FutureResultE.from_typecast(BUCKET.get_object_metadata(
-            settings.MINIO["data_source_bucket"],
-            file.file_path
+                file.type.get_bucket_name(),
+                file.file_path
             ))
             async for final in FutureResultE.from_typecast(
             self.update(
@@ -523,8 +461,8 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
                 async with open_archive_fs(
                     file,
                     BUCKET,
-                    settings.MINIO["data_source_bucket"],
-                    file.file_name,
+                    file.uploaded_file.type.get_bucket_name(),
+                    file.file_path,
                     mode='rb+',
                     update=update
                 ) as dir_res:
@@ -561,7 +499,7 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
                     db,
                     BUCKET,
                     bucket_name,
-                    get_path_in_bucket(object_name, "zip", lambda loc: BUCKET.obj_exist(settings.MINIO["data_source_bucket"], loc)),
+                    get_path_in_bucket(object_name, "zip", lambda loc: BUCKET.obj_exist(bucket_name, loc)),
                     str(tempdir_path  / 'output.zip')
                 )
             ).awaitable())._inner_value
@@ -708,12 +646,12 @@ async def open_multi_archive_fs(
     async with async_multi_context(
             open_archive_fs(
                 minio_bucket=minio_bucket,
-                file=archive_info.file,
-                bucket_name=settings.MINIO["data_source_bucket"],
-                object_name=archive_info.file.file_name,
+                file=mapping.file,
+                bucket_name=mapping.file.uploaded_file.type.get_bucket_name(),
+                object_name=mapping.file.file_path,
                 update=update,
             )
-            for archive_info in archive_infos
+            for mapping in archive_infos
     ) as files:
         yield Fold.collect(files, ResultE.from_value([])).map(lambda dirs:{
             archive.file.file_name: Path(dir) / archive.file.file_name

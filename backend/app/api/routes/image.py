@@ -12,7 +12,7 @@ from app.utils import logger
 from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, AsyncSession, get_async_db, Session
 from app.core.config import settings
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, future_result_into_response, FutureResultE
-from app.services.upload_service import process_folder_upload, file_service, UploadedFile, AvaiableFile, file_service, TarFile, uploadfile_as_temp_handle, async_tempfile, open_archive_fs
+from app.services.upload_service import file_service, UploadedFile, AvaiableFile, file_service, TarFile, uploadfile_as_temp_handle, async_tempfile, open_archive_fs
 from app.services.image_service import image_service
 from app.services.task_service import generator_to_async
 from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
@@ -170,7 +170,7 @@ async def load_to_image_fs(
         FutureResultE.do(
             a
             async for tar in FutureResultE.from_result(TarFile.construct_from_db(file))
-            async for a   in FutureResultE.from_typecast(image_service.put_tar(db, path, image, BUCKET, tar))
+            async for a   in FutureResultE.from_typecast(image_service.put_tar(db, path, image, BUCKET, file))
         )
     )
 

@@ -1,14 +1,18 @@
 from datetime import datetime
 from typing import TypeVar, Generic, Sequence, Any, Sequence
-from app.api.deps import Session, AsyncSession
 from fastapi import HTTPException, status, Depends
-from app.core.type_alias import ResultE, Success, Failure, future, FutureResultE
+from pydantic import BaseModel
+
 from sqlalchemy import bindparam, func, or_, select, update  # noqa: F401
 from sqlalchemy.ext.asyncio import AsyncSession as SQLAlchemyAsyncSession
-from pydantic import BaseModel
+from sqlalchemy.orm import selectinload
+
+from app.api.deps import Session, AsyncSession
+from app.core.type_alias import ResultE, Success, Failure, future, FutureResultE, Optional
 from app.models import TableBase
 from app.utils import logger
 from app.schemas.error_models import NotExistence, NotExistenceData
+
 
 # 定义泛型类型，用于支持不同的模型
 ModelType = TypeVar("ModelType", bound=TableBase)
@@ -46,7 +50,7 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
             return Failure(e)
 
     @future
-    async def get(self, db: SQLAlchemyAsyncSession, id: str) -> ResultE[ModelType]:
+    async def get(self, db: SQLAlchemyAsyncSession, id: str,  include_relations: Optional[list[str]] = None) -> ResultE[ModelType]:
         """
         根据ID获取记录。
         :param db: 异步数据库会话
@@ -54,10 +58,13 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         :return: 数据库对象或None（如果未找到）
         """
         try:
-            result = await db.execute(
-                select(self.model).filter(self.model.id == id)
-            )
-            obj = result.scalar_one_or_none()
+            query = select(self.model).filter(self.model.id == id)
+            if include_relations:
+                for relation in include_relations:
+                    # 使用 selectinload 进行关联加载
+                    query = query.options(selectinload(getattr(self.model, relation)))
+
+            obj = (await db.execute(query)).scalar_one_or_none()
             if obj:
                 return Success(obj)
             else:
@@ -107,7 +114,7 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
 
     @future
     async def get_page(
-        self, db: SQLAlchemyAsyncSession, *, skip: int = 0, limit: int = 100
+        self, db: SQLAlchemyAsyncSession, *, skip: int = 0, limit: int = 100,  include_relations: Optional[list[str]] = None
     ) -> ResultE[Sequence[ModelType]]:
         """
         获取多条记录。
@@ -117,10 +124,12 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         :return: 记录列表
         """
         try:
-            result = await db.execute(
-                select(self.model).offset(skip).limit(limit)
-            )
-            objs = result.scalars().all()
+            query = select(self.model).offset(skip).limit(limit)
+            if include_relations:
+                for relation in include_relations:
+                    # 使用 selectinload 进行关联加载
+                    query = query.options(selectinload(getattr(self.model, relation)))
+            objs = (await db.execute( query)).scalars().all()
             return Success(objs)
         except Exception as e:
             return Failure(Exception(f"failed to get_page: {e}"))

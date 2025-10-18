@@ -1,9 +1,11 @@
 import json
+import enum
 
 from typing   import Optional, Any
-from sqlmodel import Field,    SQLModel, Column, JSON, Enum
+from sqlmodel import Field,    Column, JSON, Enum, Relationship
 from enum     import Enum as PyEnum
-from .        import TableBase
+from .        import TableBase, SQLModel
+from app.models.upload_models import UploadedFile
 
 # 定义枚举类型
 class ModelType(PyEnum):
@@ -35,7 +37,7 @@ class SenarioType(PyEnum):
     DRONE      = "drone"
     AUTONOMOUS = "autonomous"
 
-class ModelFileFormat(PyEnum):
+class ModelFileFormat(enum.Enum):
     PT = "pt"
     ONNX = "onnx"
     ZIP = "zip"
@@ -71,7 +73,7 @@ class ModelFile(TableBase, table=True):
         sa_column=Column(Enum(ModelStatus)),
         description="状态"
     )
-    format: ModelStatus =  Field(
+    format: ModelFileFormat =  Field(
         sa_column=Column(Enum(ModelFileFormat)),
         description="""
 - **onnx**: ONNX模型格式 (最大1GB)
@@ -84,8 +86,15 @@ class ModelFile(TableBase, table=True):
     tags: list[str] = Field(default=[], sa_column=Column(JSON), description="标签列表")
 
     # 存储信息
-    model_file_id: str = Field(default=None, max_length=32, description="file_id")
+    model_file_id: str = Field(nullable=False, max_length=36, description="file_id", foreign_key="uploaded_file.id")
+    # 定义 Relationship
+    uploaded_file: Optional[UploadedFile] = Relationship()
+
     is_latest: bool = Field(default=False, description="是否为最新版本")
     # 训练信息
     training_task_id: Optional[str] = Field(default=None, max_length=64, description="关联的训练任务ID")
 
+
+class ModelFileComplete(SQLModel):
+    file: UploadedFile
+    model: ModelFile

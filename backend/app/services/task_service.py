@@ -25,7 +25,7 @@ from app.models.task_models      import Task, TaskStatus, PortMapping, VolumeMap
 from app.schemas.response_models import SseResponse, SseData
 from app.schemas.docker_models   import DockerImageCreate, DockerImageUpdate
 from app.schemas.response_models import SseResponse, SseData, SseMessage, error_sse
-from app.core.type_alias         import safe, future_safe, unwrap_result, is_successful, ResultE, Success, Failure, Optional
+from app.core.type_alias         import safe, future_safe, unwrap_result, is_successful, ResultE, Success, Failure, Optional, Future
 from app.core.type_alias         import FutureResultE, FutureSuccess, FutureFailure, future, Fold, IOResultE, result_into_response, future_result_into_response
 from app.core.config             import settings
 from app.core.minio              import TempMinioFile
@@ -37,17 +37,6 @@ class TaskService(CommonService[Task, Task, Task]):
         super().__init__(Task)
         self.docker_client = docker.client.DockerClient(base_url='unix://var/run/docker.sock')
         self.semaphore = asyncio.Semaphore(queue_size)
-
-    def set_status(self, db, task: Task, status: TaskStatus):
-        task.task_status = status
-        return FutureResultE.do(
-            update
-            async for update in FutureResultE.from_future(self.update(
-                db,
-                db_obj=task,
-                obj_in=task
-            ))
-        )
 
     @safe
     def _get_container(self, id: str):
@@ -107,12 +96,16 @@ class TaskService(CommonService[Task, Task, Task]):
     def history_container_log(self, task: Task) -> FutureResultE[list[dict]]:
         return FutureResultE.from_typecast(
             self.history_containers(task)
-        ).map(lambda containers: [
-            {
-                container.name: container.logs().decode()
-            }
-            for container in containers
-        ])
+        ).bind(lambda containers:
+            Fold.collect([
+                FutureResultE.from_typecast(Future(run_sync(safe(lambda : container.logs().decode()))))
+                .map(lambda log: {
+                        container.name: log
+                    }
+                )
+                for container in containers
+            ], FutureResultE.from_value([]))
+       )
 
     @safe(exceptions=(Exception,))
     def docker_run(self, image: DockerImage, name: str, options: dict[str, Any]):
@@ -251,10 +244,6 @@ class TaskService(CommonService[Task, Task, Task]):
     def stop_task(self, db: AsyncSession, task: Task, timeout: int) -> FutureResultE[Task]:
         return self.docker_stop(db, task, timeout).map(lambda _: task)
 
-    def set_task_status(self, db: AsyncSession, task: Task, status: TaskStatus):
-        task.task_status = status
-        return FutureResultE.from_typecast(task_service.update_with_lock(db, db_obj=task, obj_in=task))
-
     def set_last_container_id(self, db, task: Task, container_id: str):
         task.container_id = container_id
         return FutureResultE.from_typecast(task_service.update_with_lock(db, db_obj=task, obj_in=task))
@@ -267,9 +256,8 @@ class TaskService(CommonService[Task, Task, Task]):
         if task.container_id is None:
             return FutureResultE.from_value(TaskStatus.Created)
         return FutureResultE.do(
-            new_task.task_status
+            status
             async for status in self.task_status(db, task)
-            async for new_task  in self.set_task_status(db, task, status)
         )
 
     def _build_run_arguments(

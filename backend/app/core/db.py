@@ -3,10 +3,11 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, Asyn
 
 from app import crud
 from app.core.config import settings
-from app.models import User, UserCreate
+# from app.models import User, UserCreate
 from app.models.upload_models import UploadedFile
 from app.models.docker_models import DockerImage
 from app.models.task_models import Task
+from app.models.modelfile_models import ModelFile
 import logging
 logging.basicConfig(level=logging.INFO)
 
@@ -39,13 +40,13 @@ def init_db(session: Session) -> None:
     for table in SQLModel.metadata.tables:
         logging.info(table)
 
-    user = session.exec(
-        select(User).where(User.email == settings.FIRST_SUPERUSER)
-    ).first()
-    if not user:
-        user_in = UserCreate(
-            email=settings.FIRST_SUPERUSER,
-            password=settings.FIRST_SUPERUSER_PASSWORD,
-            is_superuser=True,
-        )
-        user = crud.create_user(session=session, user_create=user_in)
+    # user = session.exec(
+        # select(User).where(User.email == settings.FIRST_SUPERUSER)
+    # ).first()
+    # if not user:
+        # user_in = UserCreate(
+            # email=settings.FIRST_SUPERUSER,
+            # password=settings.FIRST_SUPERUSER_PASSWORD,
+            # is_superuser=True,
+        # )
+        # user = crud.create_user(session=session, user_create=user_in)

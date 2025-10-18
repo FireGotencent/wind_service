@@ -18,14 +18,11 @@ from enum import Enum
 from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, async_get_db_with_lock, AsyncSession, get_async_db, EnsureArgExist, EnsurePathExist
 from app.core.config import settings
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE, Fold, unwrap_result, IOResultE
-from app.services.upload_service import process_folder_upload, file_service, archive_file_mapping, open_multi_archive_fs, FileVolumeMapping, async_multi_context, AvaiableFile
+from app.services.upload_service import file_service, archive_file_mapping, open_multi_archive_fs, FileVolumeMapping, async_multi_context, AvaiableFile
 from app.services.task_service import task_service, container_output, assert_runbale_task
 from app.models.docker_models import DockerImage
-from app.models.task_models import Task, TaskStatus, PortMapping, VolumeMapping, DeviceMapping, TaskConfigUpdate
-from app.models.upload_models import UploadedFile
-from app.schemas.upload_models import UploadedFolderResponse, UploadedFolderDownload
-from app.schemas.error_models import NotExistence
-from app.schemas.response_models import SseResponse, SseData, SseMessage, error_sse
+from app.models.modelfile_models import ModelFile
+from app.models.task_models import Task
 
 
 
@@ -41,6 +38,7 @@ class AttackSence:
         input_mapping: list[FileVolumeMapping],
         environment_variables: dict[str, str],
         OUTPUT_DIR: str,
+        **kwargs,
     ):
         async with async_multi_context([
             async_get_db_with_lock(task_service, task.id),
@@ -76,6 +74,8 @@ class AttackSence:
                         ],
                         output_path=OUTPUT_DIR,
                         environment_variables=environment_variables,
+                        **kwargs
                     )
                 ).awaitable()
             )._inner_value
+

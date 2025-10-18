@@ -139,7 +139,7 @@ class MinioBucket:
             await run_sync(self.conn.make_bucket, bucket)
 
     @future
-    async def async_put_stream(self, bucket, fnm, async_stream, *args):
+    async def async_put_stream(self, bucket, fnm, async_stream, *args) -> ResultE[Any]:
         result = (await FutureResultE.do(
             _
             async for _ in self.prepare_bucket(bucket)
@@ -147,6 +147,7 @@ class MinioBucket:
         ).awaitable())._inner_value
         if not is_successful(result):
             return result
+        logger.info(f"{result = }")
         return Fold.collect(
            [
                 await run_sync(
@@ -155,9 +156,7 @@ class MinioBucket:
                     fnm,                               # object_name=
                     io.BytesIO(data),   # data=
                     len(data),                    # length=
-                        None,
-                        None,
-                        None
+                    *args
                 )
                 async for data in async_stream
             ],
@@ -187,15 +186,12 @@ class MinioBucket:
 
 
     @future
-    async def get_zip(self, filename) -> ResultE[bytes]:
+    async def get_bytes(self, filename) -> ResultE[bytes]:
         return await run_sync(
             self.get,
             settings.MINIO["data_source_bucket"],
             filename
         )
-
-    def get_tar(self, filename) -> ResultE[bytes]:
-        return self.get(settings.MINIO["data_source_bucket"], filename)
 
     def obj_exist(self, bucket, filename) -> bool:
         try:

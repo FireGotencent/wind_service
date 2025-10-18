@@ -10,6 +10,7 @@ from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
 from sqlmodel import Session
 from contextlib import contextmanager, asynccontextmanager
+from typing import Any
 
 from app.core import security
 from app.core.config import settings
@@ -100,28 +101,39 @@ def get_current_active_superuser(current_user: CurrentUser) -> User:
     return current_user
 
 
-def EnsureExist(Item: type[TableBase], column: str, alias='id', ensure_nonexist=False, filter=asyncify(lambda _, x: x), default_query="default_query"):
-    async def exist(ignore_me: Optional[str] = Body(alias=alias, default=default_query), db: AsyncSession = Depends(get_async_db)):
-        common_service = CommonService(Item)
-        res = (await (common_service.exists_by_column(db, column, ignore_me).awaitable()))._inner_value
-        if ensure_nonexist and is_successful(res):
-            raise HTTPException(status_code=409, detail=f"Existing value {ignore_me} found, not allowed!")
-        elif not is_successful(res):
-            raise HTTPException(status_code=404, detail=f"no value {ignore_me} found, {res.failure()}")
-        obj = res.unwrap()
-        return await filter(db, obj)
+def EnsureExist(Item: type[TableBase], column: str, alias='id', ensure_nonexist=False, filter=asyncify(lambda _, x: x), depends_map=lambda x:x, **kwargs):
+    async def exist(ignore_me: Optional[Any] = Body(alias=alias, **kwargs), db: AsyncSession = Depends(get_async_db)):
+        logger.error(f"{ignore_me = }")
+        ignore_me = depends_map(ignore_me)
+        if ignore_me is None:
+            return None
+        else:
+            common_service = CommonService(Item)
+            res = (await (common_service.exists_by_column(db, column, ignore_me).awaitable()))._inner_value
+        if ensure_nonexist:
+            if is_successful(res):
+                raise HTTPException(status_code=409, detail=f"Existing value {ignore_me} found, not allowed!")
+            return None
+        else:
+            if not is_successful(res):
+                raise HTTPException(status_code=404, detail=f"no value {ignore_me} found, {res.failure()}")
+            obj = res.unwrap()
+            return await filter(db, obj)
     return exist
 
 def EnsureMultiExist(Item: type[TableBase], alias='ignore_me', ensure_nonexist=False, filter=asyncify(lambda _, x: x), ignore_missing_obj=False):
     async def exist(ignore_me: list[str] = Body(alias=alias), db: AsyncSession = Depends(get_async_db)):
         common_service = CommonService(Item)
         res = (await (common_service.get_multi(db, ignore_me, ignore_missing_obj=ignore_missing_obj).awaitable()))._inner_value
-        if ensure_nonexist and is_successful(res):
-            raise HTTPException(status_code=409, detail=f"Existing value {ignore_me} found, not allowed!")
-        elif not is_successful(res):
-            raise HTTPException(status_code=404, detail=f"no value {ignore_me} found, {res.failure()}")
-        obj = res.unwrap()
-        return await filter(db, obj)
+        if ensure_nonexist:
+            if is_successful(res):
+                raise HTTPException(status_code=409, detail=f"Existing value {ignore_me} found, not allowed!")
+            return None
+        else:
+            if not is_successful(res):
+                raise HTTPException(status_code=404, detail=f"no value {ignore_me} found, {res.failure()}")
+            obj = res.unwrap()
+            return await filter(db, obj)
     return exist
 
 def EnsureArgExist(Item: type[TableBase], column: str, alias='id', ensure_nonexist=False, **kwargs):

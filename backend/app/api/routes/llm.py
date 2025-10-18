@@ -18,7 +18,6 @@ from fastapi.responses import RedirectResponse, JSONResponse
 from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, async_get_db_with_lock, AsyncSession, get_async_db, EnsureArgExist, EnsurePathExist
 from app.core.config import settings
 from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE, Fold, unwrap_result, IOResultE
-from app.services.upload_service import process_folder_upload, file_service
 from app.services.task_service import task_service, container_output, assert_runbale_task
 from app.models.docker_models import DockerImage
 from app.models.task_models import Task, TaskStatus, PortMapping, VolumeMapping, DeviceMapping, TaskConfigUpdate
@@ -70,7 +69,7 @@ async def start_task_async(
         return {
             "task_id":       real_task.id,
             "task_name":     real_task.name,
-            "status":        real_task.task_status.value,
+            #  "status":        real_task.task_status.value,
             "container_id":  str(container.id),
             "port_mappings": port_info,
             "message":       "模型启动成功，可以使用 /predict/ API 进行推理"
@@ -83,13 +82,14 @@ async def predict_with_model(
     request: Request,
     remaining_path: str,
     task:    Task = Depends(EnsurePathExist(Task, alias="task_id", column="id")),
+    db: AsyncSession = Depends(get_async_db),
 ):
     if len(task.port_mappings) == 0:
         raise HTTPException(status_code=409, detail=f"task is not able to be rediect")
-    if task.task_status != TaskStatus.RUNNING:
+    if await future_result_into_response(task_service.is_runable_task(db, task)):
         raise HTTPException(
             status_code=400,
-            detail=f"Task {task.name} is not running (status: {task.task_status})"
+            detail=f"Task {task.name} is not running"
         )
 
     first_port_mapping = task.port_mappings[0]

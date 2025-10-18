@@ -69,7 +69,6 @@ class Task(TableBase, table=True):
     image_id:           str                = Field(unique=False, index=True, nullable=False)
     name:               str                = Field(unique=True, index=True, nullable=False)
     description:        str                = Field(nullable=False)
-    task_status:        TaskStatus         = Field(default=TaskStatus.Created)
     command:            list[str]          = Field(default=[], sa_column=Column(JSON))
     started_at:         Optional[datetime] = Field(nullable=True)
     stopped_at:         Optional[datetime] = Field(nullable=True)
@@ -86,8 +85,6 @@ class Task(TableBase, table=True):
     cpu_shares: Optional[int] = None
     gpu_enabled: Optional[bool] = None
 
-    def stopable(self):
-        return self.task_status == TaskStatus.RUNNING
 
     @field_validator("port_mappings")
     @classmethod

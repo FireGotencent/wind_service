@@ -17,8 +17,8 @@ from fastapi.responses import RedirectResponse, JSONResponse
 
 from app.api.deps import get_db, MinioBucket, get_minio, EnsureExist, async_get_db_with_lock, AsyncSession, get_async_db, EnsureArgExist, EnsurePathExist
 from app.core.config import settings
-from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE, Fold, unwrap_result, IOResultE
-from app.services.upload_service import process_folder_upload, file_service, archive_file_mapping, open_multi_archive_fs, FileVolumeMapping, async_multi_context
+from app.core.type_alias import ResultE, unwrap_result, result_into_response, is_successful, future_result_into_response, FutureResultE, Fold, unwrap_result, IOResultE, future_safe
+from app.services.upload_service import file_service, archive_file_mapping, open_multi_archive_fs, FileVolumeMapping, async_multi_context
 from app.services.task_service import task_service, container_output, assert_runbale_task
 from app.models.docker_models import DockerImage
 from app.models.task_models import Task, TaskStatus, PortMapping, VolumeMapping, DeviceMapping, TaskConfigUpdate
@@ -74,6 +74,10 @@ async def update_task_config(
     if config_update.description is not None:
         task.description = config_update.description
 
+    logger.info(f"{config_update.command = }")
+    if config_update.command is not None:
+        task.command = config_update.command
+
     # Save updated task
     return await future_result_into_response(task_service.update(db, db_obj=task, obj_in=task))
 
@@ -96,7 +100,7 @@ async def create_task(
 
     match exists.failure():
         case NotExistence():
-            return await future_result_into_response(
+            return await future_result_into_response(FutureResultE.from_typecast(
                 task_service.create(
                     db,
                     Task(
@@ -110,7 +114,7 @@ async def create_task(
                         stopped_at=None,
                     )
                 )
-            )
+            ))
         case err:
             raise HTTPException(status_code=500, detail=f"{err}")
 

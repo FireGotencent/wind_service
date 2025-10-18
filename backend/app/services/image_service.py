@@ -5,7 +5,7 @@ import asyncio
 
 from contextlib import contextmanager, asynccontextmanager
 from .common_service import CommonService
-from .upload_service import TarFile
+from .upload_service import TarFile, UploadedFile
 from fastapi import Depends
 from anyio.to_thread             import run_sync
 from app.api.deps import get_db, MinioBucket, get_minio, AsyncSession
@@ -36,15 +36,15 @@ class ImageService(CommonService[DockerImage, DockerImage, DockerImage]):
                 image_id=str(images[0].id),
                 tags=images[0].tags
             )
-            async for data in FutureResultE.from_typecast(BUCKET.get_zip(file_path))
+            async for data in FutureResultE.from_typecast(BUCKET.get_bytes(file_path))
             async for images in FutureResultE.from_result(safe(self.docker_client.images.load)(data))
         )
 
-    def load_tar(self, db: AsyncSession, file_path: str, tags: list[str], BUCKET: MinioBucket) -> FutureResultE[DockerImage]:
+    def load_tar(self, db: AsyncSession, file_path: str, tags: list[str], BUCKET: MinioBucket):
         return FutureResultE.do(
             docker_image
             async for docker_image in self._load_tar_DooD_image(file_path, tags, BUCKET)
-            async for _ in self.create(db, docker_image)
+            async for _ in FutureResultE.from_typecast(self.create(db, docker_image))
         ).alt(lambda e: Exception(f"failed to load image {file_path}{tags}: {e}"))
 
     @safe
@@ -131,11 +131,11 @@ class ImageService(CommonService[DockerImage, DockerImage, DockerImage]):
             return Failure(Exception(f"failed to copy file to local: {e}"))
 
     @future
-    async def put_tar(self, db: AsyncSession, path: str, image: DockerImage, BUCKET: MinioBucket, file: TarFile) -> ResultE[Any]:
+    async def put_tar(self, db: AsyncSession, path: str, image: DockerImage, BUCKET: MinioBucket, file: UploadedFile) -> ResultE[Any]:
         try:
             async with TempMinioFile(
                 BUCKET,
-                settings.MINIO["data_source_bucket"],
+                file.type.get_bucket_name(),
                 file.file_path,
                 mode="rb+"
             ) as file_handle:
