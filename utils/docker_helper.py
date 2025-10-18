@@ -1,7 +1,7 @@
 from enum import Enum
-from wind_service.utils import sse_helper, zip_helper
+from wind_service.utils import zip_helper, sse_helper
 import os
-from typing import List, Dict, Any, Optional
+
 
 # 本机的数据与模型存储
 ROOT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -10,10 +10,8 @@ LOG_PATH = ROOT_PATH + "/wind_logs/logs"
 os.makedirs(RESOURCE_PATH, exist_ok=True)
 
 # 输入输出相关
-INPUT_ZIP_PATH = RESOURCE_PATH + "/ZIP/data.zip"  # 下载结果存储
 INPUT_PATH = RESOURCE_PATH + "/INPUT"  # 解压结果存储
 OUTPUT_PATH = RESOURCE_PATH + "/OUTPUT"  # 需要压缩的文件的存储
-OUTPUT_ZIP_PATH = RESOURCE_PATH + "/ZIP/result.zip"  # 压缩结果存储
 os.makedirs(RESOURCE_PATH + "/ZIP", exist_ok=True)  # 下载结果存储
 os.makedirs(INPUT_PATH, exist_ok=True)
 os.makedirs(OUTPUT_PATH, exist_ok=True)
@@ -52,13 +50,8 @@ class MODEL_SET(Enum):
     bert_chinese = "tiansz/bert-base-chinese"
 
     # 其他非标准的模型
-    bert_fintuned_with_CPME_train = "emotion_model"
-    bert_fintuned_with_CPME = "emotion_model/checkpoint-2010"
-
-    lora_qwen25_7b = "backdoor_model"
-    lora_qwen25_7b_infer = "backdoor_model/checkpoint-13000"
-    lora_qwen25_7b_adv_train = "adv_train"
-    lora_qwen25_7b_adv_infer = "adv_train"
+    bert_trained_class = "/bert_model_trained_classification/checkpoint-141"
+    bert_trained_multi = "/bert_model_trained_multi_label/checkpoint-563"
 
     @property
     def full_path(self):
@@ -150,15 +143,15 @@ class LifeCycleHelper:
     def __init__(self):
         self.target_dir = ""
 
-    def get_resource(self, zip_path=INPUT_ZIP_PATH, extract_dir=INPUT_PATH):
-        """获取资源,解压zip"""
-        res = zip_helper.unzip_file(zip_path=zip_path, extract_dir=extract_dir)
-        return {"event": SSEEvent.SOURCE_UNZIP_COMPLETED, "info": res}
+    # def get_resource(self, zip_path=INPUT_ZIP_PATH, extract_dir=INPUT_PATH):
+    #     """获取资源,解压zip"""
+    #     res = zip_helper.unzip_file(zip_path=zip_path, extract_dir=extract_dir)
+    #     return {"event": SSEEvent.SOURCE_UNZIP_COMPLETED, "info": res}
 
-    def save_resource(self, src_path=OUTPUT_PATH, zip_path=OUTPUT_ZIP_PATH):
-        """保存资源,压缩zip"""
-        res = zip_helper.zip_files(src_path=src_path, zip_path=zip_path)
-        return {"event": SSEEvent.TARGET_ZIP_COMPLETED, "info": res}
+    # def save_resource(self, src_path=OUTPUT_PATH, zip_path=OUTPUT_ZIP_PATH):
+    #     """保存资源,压缩zip"""
+    #     res = zip_helper.zip_files(src_path=src_path, zip_path=zip_path)
+    #     return {"event": SSEEvent.TARGET_ZIP_COMPLETED, "info": res}
 
     def check_resource(self):
         """检查解压出的资源是否正确"""

@@ -1,5 +1,4 @@
 from enum import Enum
-from wind_service.utils.sse_helper import sse_pack
 
 
 class OpeStatus(Enum):

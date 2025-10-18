@@ -1,5 +1,9 @@
 import torch
 
+from wind_service.utils import sse_helper
+
+sse_helper.setup_sse_environment()
+
 
 def get_dynamic_max_memory(reserve_gb=1):
     """

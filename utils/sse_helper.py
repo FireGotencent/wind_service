@@ -69,7 +69,7 @@ def setup_sse_environment():
 
     # === datasets ===
     from datasets import logging as dlogging
-
+    dlogging.disable_progress_bar()
     dlogger = dlogging.get_logger()
     for h in list(dlogger.handlers):
         dlogger.removeHandler(h)

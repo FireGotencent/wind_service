@@ -2,6 +2,9 @@
 
 import os
 import zipfile
+from wind_service.utils import sse_helper
+
+sse_helper.setup_sse_environment()
 
 
 def zip_files(src_path: str, zip_path: str):
@@ -23,11 +26,9 @@ def zip_files(src_path: str, zip_path: str):
                         # 保持文件夹结构
                         arcname = os.path.relpath(file_path, src_path)
                         zf.write(file_path, arcname)
-        print(f"压缩完成: {zip_path}")
-        return True
+        return True, f"压缩完成: {zip_path}"
     except Exception as e:
-        print(f"未压缩: 用户无需压缩操作。")
-    return False
+        return False, f"未压缩: 用户无需压缩操作。"
 
 
 def unzip_file(zip_path: str, extract_dir: str):

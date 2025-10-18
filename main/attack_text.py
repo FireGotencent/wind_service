@@ -50,7 +50,7 @@ def attack_text():
     os.makedirs(target_file_path, exist_ok=True)
     target_file = f"{target_file_path}/{os.getenv('TEXT_TARGET_FILE', 'output.jsonl')}"
 
-    if os.getenv("TEXT_ATTACK_METHOD") == AttackMethod.TEXTBUGGER.value:
+    if os.getenv("TEXT_ATTACK_METHOD", None) == AttackMethod.TEXTBUGGER.value:
         from wind_service.security.attack_method.sky_textbugger import SkyTextbugger
 
         prob = float(os.getenv("TEXT_PROB", 0.2))
@@ -59,8 +59,9 @@ def attack_text():
             for item in dataset:
                 out = dict(item)
                 out["posts"] = attacker.bug_char(item["posts"], prob=prob)
+                LOGGER.info(out)
                 fout.write(json.dumps(out, ensure_ascii=False) + "\n")
-    elif os.getenv("TEXT_ATTACK_METHOD") == AttackMethod.HOT_FLIP.value:
+    elif os.getenv("TEXT_ATTACK_METHOD", None) == AttackMethod.HOT_FLIP.value:
         from wind_service.security.attack_method.sky_textbugger import SkyHotFlip
 
         prob = float(os.getenv("TEXT_PROB", 0.2))
@@ -70,7 +71,7 @@ def attack_text():
                 out = dict(item)
                 out["posts"] = attacker.attack(item["posts"], prob=prob)
                 fout.write(json.dumps(out, ensure_ascii=False) + "\n")
-    elif os.getenv("TEXT_ATTACK_METHOD") == AttackMethod.DEEP_WORD_BUG.value:
+    elif os.getenv("TEXT_ATTACK_METHOD", None) == AttackMethod.DEEP_WORD_BUG.value:
         from wind_service.security.attack_method.sky_textbugger import SkyDeepWordBug
 
         prob = float(os.getenv("PROB", 0.2))
@@ -80,7 +81,7 @@ def attack_text():
             for item in dataset:
                 out = dict(item)
                 out["posts"] = attacker.attack(item["posts"], prob=prob, n_ops=nops)
-    elif os.getenv("TEXT_ATTACK_METHOD") == AttackMethod.TEXT_FOOLER.value:
+    elif os.getenv("TEXT_ATTACK_METHOD", None) == AttackMethod.TEXT_FOOLER.value:
         from wind_service.security.attack_method.sky_textbugger import SkyTextFooler
 
         prob = float(os.getenv("PROB", 0.2))
@@ -89,7 +90,7 @@ def attack_text():
             for item in dataset:
                 out = dict(item)
                 out["posts"] = attacker.attack(item["posts"], prob=prob)
-    elif os.getenv("TEXT_ATTACK_METHOD") == AttackMethod.GENETIC.value:
+    elif os.getenv("TEXT_ATTACK_METHOD", None) == AttackMethod.GENETIC.value:
         from wind_service.security.attack_method.sky_textbugger import SkyGenetic
 
         prob = float(os.getenv("TEXT_PROB", 0.2))
@@ -104,7 +105,8 @@ def attack_text():
             for item in dataset:
                 out = dict(item)
                 out["posts"] = attacker.attack(item["posts"], verbose=True)
-
+    else:
+        LOGGER.info("攻击方法不存在")
     return True
 
 
@@ -112,6 +114,7 @@ if __name__ == "__main__":
     try:
         LOGGER.info("TEXT Service Start")
         dr = DockerWrapper(attack_text())
+
         dr()
         LOGGER.info("TEXT Service End")
     except Exception as e:
