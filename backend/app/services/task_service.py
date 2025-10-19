@@ -154,7 +154,6 @@ class TaskService(CommonService[Task, Task, Task]):
     async def get_new_container_id(self, task: Task) -> ResultE[str]:
         name = self.next_container_name(task.name, task.container_id)
         while is_successful(await self._async_get_container(name)):
-            logger.info(f"{name = }")
             name = self.next_container_name(name, name)
         return ResultE.from_value(name)
 
@@ -194,6 +193,7 @@ class TaskService(CommonService[Task, Task, Task]):
         )
 
     def start_task_sse(self, db: AsyncSession, BUCKET: MinioBucket, task: Task, **options) -> FutureResultE[Any]:
+        logger.info(f"{task = }")
         task_copy = task.model_dump()
         async def stream_data(container):
             async for d in container_output(container):
@@ -209,7 +209,7 @@ class TaskService(CommonService[Task, Task, Task]):
                             user_name="user",
                         )
                     )
-                ).model_dump_json()
+                )
                 await asyncio.sleep(0)
             if options.get("output_path"):
                 res = ( await file_service.upload_local_dir_as_zip(
@@ -233,7 +233,7 @@ class TaskService(CommonService[Task, Task, Task]):
                             file=None if not is_successful(res) else res.unwrap(),
                         )
                     )
-                ).model_dump_json()
+                )
 
         return FutureResultE.do(
             stream_data(container)

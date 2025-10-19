@@ -194,9 +194,7 @@ class ZipFile(AvaiableFile):
     def extract(self, handle: IO, dir: str) -> list[str]:
         with zipfile.ZipFile(handle, 'r') as zip_ref:
             zip_ref.extractall(dir)
-            res = zip_ref.namelist()
-            logger.info(f"{res = }")
-            return res
+            return zip_ref.namelist()
 
     @staticmethod
     @future
@@ -428,7 +426,6 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
             obj.file_size = size
             obj.file_hash = etag
             return obj
-        logger.info(f"{file = }")
         return FutureResultE.do(
             final
             async for meta in FutureResultE.from_typecast(BUCKET.get_object_metadata(
@@ -490,6 +487,7 @@ class FileService(CommonService[UploadedFile, UploadedFile, UploadedFile]):
 
     @future
     async def upload_local_dir_as_zip(self, db: AsyncSession, BUCKET: MinioBucket, bucket_name: str, object_name: str, dir_path: str):
+        logger.info(f"{dir_path = } trying compressing")
         with tempfile.TemporaryDirectory(dir=settings.backend_temp_dir) as tempdir:
             tempdir_path = Path(tempdir)
             return (await FutureResultE.do(
@@ -568,8 +566,7 @@ async def open_archive_fs(
                     )
 
     except Exception as e:
-        logger.error(f"Error in open_archive_fs context: {e}")
-        logger.error(f"{file = }")
+        logger.error(f"Error in open_archive_fs context: {e} {file = }")
         raise Exception(f"in context open_archive_fs failed for: {type(e)} {e}")
         # yield Failure(e)
 

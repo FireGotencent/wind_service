@@ -14,7 +14,7 @@ from typing import Any
 
 from app.core import security
 from app.core.config import settings
-from app.core.db import async_engine, AsyncSessionLocal, engine, Session, AsyncSession
+from app.core.db import AsyncSessionLocal, engine, Session, AsyncSession
 from app.core.minio import MinioBucket
 from app.core.type_alias import is_successful, result_into_response, unwrap_result, ResultE, Optional, asyncify, future_result_into_response
 from app.utils import logger
@@ -34,19 +34,21 @@ async def get_db():
 async def get_async_db():
     async with AsyncSessionLocal() as session:
         yield session
+    # yield AsyncSessionLocal()
 
 @asynccontextmanager
 async def async_get_db_with_lock(service: CommonService, id: str) -> AsyncGenerator[tuple[AsyncSession, ResultE[TableBase]], None]:
-    async with AsyncSessionLocal() as session:
-        session.begin()  # 显式开启事务
-        try:
-            obj = (await service.get_with_lock(session, id))._inner_value\
-                .alt(lambda e: Exception(f"failed to getlock of id: {id}"))
-            # logger.info(f"get lock id: {id}")
-            yield session, obj
-        finally:
-            await session.commit()
-            await session.close()
+    # async with AsyncSessionLocal() as session:
+    session = AsyncSessionLocal()
+    session.begin()  # 显式开启事务
+    try:
+        obj = (await service.get_with_lock(session, id))._inner_value\
+            .alt(lambda e: Exception(f"failed to getlock of id: {id}"))
+        # logger.info(f"get lock id: {id}")
+        yield session, obj
+    finally:
+        await session.commit()
+        await session.close()
 
 @contextmanager
 def get_db_with_lock(service: CommonService, id: str) -> Generator[tuple[Session, ResultE[TableBase]], None, None]:

@@ -51,11 +51,11 @@ async def start(
 ):
     # archive_file_mapping
     """
-    * `BERT_TASK`：`multi` 或 `binary`（默认 `multi`）。
-        * `multi`：运行多标签情感分布训练，调用 `train(...)`（期望数据包含情感列）。
-        * `binary`：运行二分类训练，调用 `train_binary(...)`（期望数据包含 `label` 字段或 `text`）。
-    * `BERT_EPOCHS`：训练 epoch 数（默认 3）。
-
+    ## * `BERT_TASK`：`multi` 或 `binary`（默认 `multi`）。
+    - * `multi`：运行多标签情感分布训练，调用 `train(...)`（期望数据包含情感列）。
+    - * `binary`：运行二分类训练，调用 `train_binary(...)`（期望数据包含 `label` 字段或 `text`）。
+    ## * `BERT_EPOCHS`：训练 epoch 数（默认 3）。
+    ## `file_id`（可选）: 输入数据集id, 不传使用默认数据集
     """
     OUTPUT_DIR = str(pathlib.Path(settings.backend_temp_dir) / task.name / "output")
     environment_variables = {
@@ -67,7 +67,7 @@ async def start(
         "BERT_EPOCHS":      bert_epochs,
     }
     async def stream():
-        async with AttackSence.run_once_with_file_input(
+        async with AttackSence.run_once_with_file_input_and_output(
             task=task,
             BUCKET=BUCKET,
             input_mapping=[

@@ -6,6 +6,8 @@ from sqlmodel import Field,    Column, JSON, Enum, Relationship
 from enum     import Enum as PyEnum
 from .        import TableBase, SQLModel
 from app.models.upload_models import UploadedFile
+from app.services.upload_service import FileVolumeMapping, AvaiableFile
+from app.core.type_alias import ResultE, Failure
 
 # 定义枚举类型
 class ModelType(PyEnum):
@@ -93,6 +95,19 @@ class ModelFile(TableBase, table=True):
     is_latest: bool = Field(default=False, description="是否为最新版本")
     # 训练信息
     training_task_id: Optional[str] = Field(default=None, max_length=64, description="关联的训练任务ID")
+
+    def to_file_volume_mapping(self) -> ResultE[FileVolumeMapping]:
+        return ResultE.do(
+            FileVolumeMapping(
+                file=file,
+                container_path=f'/model/{self.name}',
+            )
+            for file in (
+                AvaiableFile.construct_from_db(self.uploaded_file)
+                if self.uploaded_file
+                else Failure(Exception(f"not loaded {self}"))
+            )
+        )
 
 
 class ModelFileComplete(SQLModel):
