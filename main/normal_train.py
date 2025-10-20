@@ -11,6 +11,10 @@ from wind_service.wind_logs.logger import Logger
 from wind_service.utils.docker_helper import DATA_PATH, OUTPUT_PATH, MODEL_SET, DATA_SET
 from wind_service.main.docker_wrapper import DockerWrapper
 from wind_service.wind_logs.logger import Logger
+from wind_service.main.docker_wrapper import (
+    prepare_dataset_filepath,
+    prepare_output_file,
+)
 
 LOGGER = Logger(name="normal_train").logger
 
@@ -79,11 +83,6 @@ def prepare_output_file():
 
 
 def normal_train():
-    # dataset = prepare_dataset()
-    # if not dataset:
-    #     return
-
-    # output_file = prepare_output_file()
     model_name = os.getenv("LLM_MODEL_NAME", ModelType.QWEN3_06B.value)
 
     # ------------------- LLM 推理 -------------------

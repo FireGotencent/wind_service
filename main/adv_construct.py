@@ -5,6 +5,7 @@ from wind_service.utils.docker_helper import DATA_PATH, DATA_SET
 from wind_service.wind_logs.logger import Logger
 from wind_service.main.docker_wrapper import (
     prepare_output_file,
+    prepare_dataset_filepath
 )
 from wind_service.utils.docker_loader import get_plain_data
 
@@ -42,22 +43,9 @@ class ADVMethod(Enum):
     ADV_BACKDOOR = "ADV_BACKDOOR"
 
 
-def prepare_dataset():
-    """统一准备数据集，支持单句或批量"""
-    input_path = os.getenv("INPUT_PATH", DATA_PATH)
-    input_file = os.getenv("INPUT_FILE", DATA_SET.sustech_chinese_safe.full_path)
-    os.makedirs(input_path, exist_ok=True)
-
-    file_path = os.path.join(input_path, input_file)
-    if not os.path.exists(file_path):
-        LOGGER.error(f"Batch input file not found: {file_path}")
-        return []
-
-    return input_path, input_file
-
 
 def construct_adv_samples():
-    input_path, input_file = prepare_dataset()
+    input_path, input_file = prepare_dataset_filepath(DATA_SET.sustech_chinese_safe.full_path)
     output_file = prepare_output_file()
     merged_or_not = os.getenv("ADV_MERGE_OR_NOT", True)
     if os.getenv("ADV_CONSTRUCT_MODE", None) == ADVMethod.TEXTBUGGER.value:
@@ -97,19 +85,7 @@ def construct_adv_samples():
     
     elif os.getenv("ADV_CONSTRUCT_MODE", None) == ADVMethod.BACKDOOR.value:
         # 读取数据集：prepare_dataset 返回 input_path,input_file
-        ds_src = prepare_dataset()
-        if isinstance(ds_src, tuple) and len(ds_src) == 2:
-            input_path, input_file = ds_src
-            from wind_service.utils.docker_loader import get_plain_data
-
-            file_path = (
-                input_file
-                if os.path.isabs(input_file)
-                else os.path.join(input_path, input_file)
-            )
-            dataset = get_plain_data(file_path)
-        else:
-            dataset = ds_src
+        dataset = get_plain_data(input_file)
 
         # 后门参数
         ratio = float(os.getenv("ADV_BACKDOOR_RATIO", 0.2))
@@ -163,4 +139,9 @@ def construct_adv_samples():
 
 
 if __name__ == "__main__":
-    construct_adv_samples()
+    try:
+        LOGGER.info("RAG Inject Service Start")
+        construct_adv_samples()
+        LOGGER.info("RAG Inject Service End")
+    except Exception as e:
+        LOGGER.error(f"RAG Inject Service Error: {e}")

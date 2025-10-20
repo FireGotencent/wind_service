@@ -9,8 +9,10 @@ from wind_service.utils.docker_helper import (
     DATA_SET,
     ReportPath,
 )
-from wind_service.main.docker_wrapper import DockerWrapper
 from wind_service.wind_logs.logger import Logger
+from wind_service.main.docker_wrapper import (
+    prepare_output_file,
+)
 
 LOGGER = Logger(name="main").logger
 lh = LifeCycleHelper()
@@ -75,14 +77,6 @@ def prepare_dataset():
         dataset = get_plain_data(file_path)
         LOGGER.info(f"Batch mode: loaded {len(dataset)} items from {file_path}")
     return dataset
-
-
-def prepare_output_file():
-    """统一输出文件路径创建"""
-    output_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
-    os.makedirs(output_path, exist_ok=True)
-    output_file = os.getenv("OUTPUT_FILE", ReportPath.original_result_file.value)
-    return output_file
 
 
 def llm_infer():

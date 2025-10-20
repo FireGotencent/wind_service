@@ -5,18 +5,26 @@ from wind_service.utils.docker_helper import (
     LifeCycleHelper,
     DATA_PATH,
     OUTPUT_PATH,
+    DATA_SET,
 )
 import os
 import json
 from wind_service.main.docker_wrapper import DockerWrapper
 from wind_service.wind_logs.logger import Logger
+from wind_service.main.docker_wrapper import (
+    prepare_dataset_filepath,
+    prepare_output_file,
+)
 
 LOGGER = Logger(name="main").logger
 
 lh = LifeCycleHelper()
 # 字符攻击算法,扰动强度,resource下的相关文件夹(需要支持loader)，输出结果
 ENV_KEY_LIST = [
+    "INPUT_PATH",
+    "INPUT_FILE",
     "OUTPUT_PATH",
+    "OUTPUT_FILE",
     "TEXT_ATTACK_METHOD",
     "TEXT_PROB",
     "TEXT_OPE_TIMES",
@@ -42,14 +50,9 @@ def attack_text():
 
     from wind_service.utils.docker_loader import get_posts_data
 
-    dataset = get_posts_data(
-        f"{DATA_PATH}/{os.getenv('TEXT_DATA_FILE', 'CPME/CPME.csv')}"
-    )
-    # 确保利用的数据集一定有posts字段
-    target_file_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
-    os.makedirs(target_file_path, exist_ok=True)
-    target_file = f"{target_file_path}/{os.getenv('TEXT_TARGET_FILE', 'output.jsonl')}"
-
+    input_path, input_file = prepare_dataset_filepath(DATA_SET.CPME.full_path)
+    dataset = get_posts_data(input_file)
+    target_file = prepare_output_file()
     if os.getenv("TEXT_ATTACK_METHOD", None) == AttackMethod.TEXTBUGGER.value:
         from wind_service.security.attack_method.sky_textbugger import SkyTextbugger
 

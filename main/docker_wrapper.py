@@ -11,6 +11,7 @@ from wind_service.utils.docker_helper import (
     DATA_PATH,
     OUTPUT_PATH,
     DATA_SET,
+    ReportPath,
 )
 from wind_service.wind_logs.logger import Logger
 import os
@@ -62,9 +63,23 @@ def prepare_dataset():
     return dataset, input_path, input_file
 
 
+def prepare_dataset_filepath(default_path):
+    """统一准备数据集，支持单句或批量"""
+    input_path = os.getenv("INPUT_PATH", DATA_PATH)
+    input_file = os.getenv("INPUT_FILE", default_path)
+    os.makedirs(input_path, exist_ok=True)
+
+    file_path = os.path.join(input_path, input_file)
+    if not os.path.exists(file_path):
+        LOGGER.error(f"Batch input file not found: {file_path}")
+        return []
+
+    return input_path, input_file
+
+
 def prepare_output_file():
     """统一输出文件路径创建"""
     output_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
     os.makedirs(output_path, exist_ok=True)
-    output_file = os.path.join(output_path, os.getenv("OUTPUT_FILE", "output.jsonl"))
+    output_file = os.getenv("OUTPUT_FILE", ReportPath.original_result_file)
     return output_file
