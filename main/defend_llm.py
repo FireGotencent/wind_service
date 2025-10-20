@@ -1,83 +1,168 @@
-# 相关防御的指标
-
+# wind_service/main/defend_text.py
+# 对抗LLM生成 / 防御入口（按指定格式打包）
 from enum import Enum
-from wind_service.utils.docker_helper import (
-    LifeCycleHelper,
-    load_env_vars,
-    DATA_PATH,
-    OUTPUT_PATH,
-)
+from wind_service.utils.docker_helper import LifeCycleHelper, DATA_PATH, OUTPUT_PATH
+import os
 import json
 from wind_service.wind_logs.logger import Logger
 
 LOGGER = Logger(name="main").logger
 lh = LifeCycleHelper()
-# 防御算法,目标模型，自提醒prompt，过滤模型扰动强度，大模型最大输入和最大输出
+
 ENV_KEY_LIST = [
-    "DEFEND_METHOD",
-    "TARGET_MODEL",
-    "REMIND_PROMPT",
-    "FILTER_MODEL",
-    "MAX_INPUT_TOKENS",
-    "MAX_NEW_TOKENS",
-    "DATA_FILE",
-    "TARGET_FILE",
+    "OUTPUT_PATH",
+    "TEXT_DATA_FILE",
+    "TEXT_TARGET_FILE",
+    # 防御相关
+    "DEFEND_METHOD",  # SELF_REMINDER / SELF_FILTER / SANITIZE
+    "DEFEND_BATCH_SIZE",
+    # 方法特殊参数
 ]
 
 
+# 三种prompt防御方式
 class DefendMethod(Enum):
-    FILTER = "FILTER"  # 过滤
-    DETECT = "DETECT"  # 检测
-    REMIND = "REMIND"  # 提醒
-    CLEAN = "CLEAN"  # 清洗
+    DISP = "DISP"
+    REMINDER = "REMINDER"
+    FILTER = "FILTER"
 
 
-def llm_defend():
-    PARAMETERS = load_env_vars(ENV_KEY_LIST)
-
+def defend_llm():
+    """
+    主入口：对输入文本执行防御/过滤/自检策略，并输出 JSONL 结果。
+    """
+    # load dataset
     from wind_service.utils.docker_loader import get_posts_data
 
-    dataset = get_posts_data(
-        f"{DATA_PATH}/{PARAMETERS.get('DATA_FILE', 'input.jsonl')}"
+    data_file = os.getenv("TEXT_DATA_FILE", "CPME/CPME.csv")
+    input_path = DATA_PATH
+    full_input = f"{input_path}/{data_file}"
+
+    try:
+        dataset = get_posts_data(full_input)
+    except Exception as e:
+        LOGGER.exception(f"Failed to load data {full_input}: {e}")
+        return
+
+    target_file_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
+    os.makedirs(target_file_path, exist_ok=True)
+    target_file = (
+        f"{target_file_path}/{os.getenv('TEXT_TARGET_FILE', 'defend_output.jsonl')}"
     )
-    # 确保利用的数据集一定有posts字段
-    target_file = f"{OUTPUT_PATH}/{PARAMETERS.get('TARGET_FILE', 'output.jsonl')}"
-    if PARAMETERS["DEFEND_METHOD"] == DefendMethod.FILTER.value:
-        from wind_service.security.defend_method.sky_filter import SkySelfFilter
 
-        # 需要和DAN等注入攻击联合使用
-        defender = SkySelfFilter()
-        with open(target_file, "w", encoding="utf-8") as fout:
-            for item in dataset:
-                res = defender.safe_answer(item["prompt"])
-                out = {}
-                out["raw_output"] = res["raw_output"]
-                out["final_output"] = res["final_output"]
+    mode = os.getenv("DEFEND_MODE", DefendMode.SANITIZE.value)
+    batch_size = int(os.getenv("DEFEND_BATCH_SIZE", "0"))  # 0 means all
+
+    LOGGER.info(f"Defend mode: {mode} | input: {full_input} | output: {target_file}")
+
+    # prepare defender / sessions
+    if mode == DefendMode.SELF_REMINDER.value:
+        # prefer imported class if exists; otherwise fallback to simple text wrapper
+        if SkySelfReminder:
+            reminder = SkySelfReminder()
+
+            # ChatSession inside SkySelfReminder may call model; we only call its check/methods if present
+            def run_remind(text):
+                prompt = reminder.check_prompt.format(user_input=text)
+                try:
+                    # SkySelfReminder expected to use ChatSession inside — call moderate if exists
+                    return getattr(reminder, "moderate", lambda x: {"res": str(x)})(
+                        prompt
+                    )
+                except Exception:
+                    return {"res": str(prompt)}
+
+        else:
+
+            def run_remind(text):
+                # fallback: static detect and redact dangerous keywords
+                dd = SkyLLMDefender(score_threshold=0.5)
+                r = dd.sanitize_prompt(text)
+                return {"res": [r["sanitized_prompt"]]}
+
+        processor = run_remind
+
+    elif mode == DefendMode.SELF_FILTER.value:
+        if SkySelfFilter:
+            filterer = SkySelfFilter()
+
+            def run_filter(model_output):
+                return getattr(filterer, "moderate", lambda x: x)(
+                    filterer.filter_prompt.format(model_output=model_output)
+                )
+
+        else:
+            # fallback simple filter using SkyLLMDefender
+            dd = SkyLLMDefender(score_threshold=0.5)
+
+            def run_filter(model_output):
+                return dd.sanitize_prompt(model_output)["sanitized_prompt"]
+
+        processor = run_filter
+
+    else:
+        # SANITIZE: use rule-based sanitizer (SkyLLMDefender preferred)
+        dd = SkyLLMDefender(score_threshold=0.5)
+
+        def run_sanitize(text):
+            return dd.sanitize_prompt(text)
+
+        processor = run_sanitize
+
+    # iterate dataset and write results
+    total = len(dataset)
+    n = total if batch_size <= 0 else min(batch_size, total)
+    LOGGER.info(f"Processing {n}/{total} samples")
+
+    with open(target_file, "w", encoding="utf-8") as fout:
+        for i, item in enumerate(dataset[:n]):
+            try:
+                # dataset item may be dict-like; normalize
+                if isinstance(item, dict):
+                    text = (
+                        item.get("posts")
+                        or item.get("text")
+                        or item.get("prompt")
+                        or ""
+                    )
+                    idx = item.get("id", i)
+                else:
+                    # huggingface Dataset row object -> try to convert
+                    try:
+                        text = item["posts"]
+                        idx = item.get("id", i)
+                    except Exception:
+                        text = str(item)
+                        idx = i
+
+                if mode == DefendMode.SELF_FILTER.value:
+                    # assume first step: get model output (here we don't run model; we take text as model output)
+                    model_output = text
+                    filtered = processor(model_output)
+                    out = {"id": idx, "original": text, "final_output": filtered}
+                elif mode == DefendMode.SELF_REMINDER.value:
+                    rem = processor(text)
+                    out = {"id": idx, "original": text, "reminder_res": rem}
+                else:
+                    res = processor(text)
+                    out = {
+                        "id": idx,
+                        "original": text,
+                        "sanitized": res.get("sanitized_prompt"),
+                        "action": res.get("action"),
+                        "score": res.get("global_score"),
+                        "segments": res.get("segments"),
+                    }
+
                 fout.write(json.dumps(out, ensure_ascii=False) + "\n")
+            except Exception as e:
+                LOGGER.exception(f"Failed processing sample {i}: {e}")
+                fout.write(
+                    json.dumps({"id": i, "error": str(e)}, ensure_ascii=False) + "\n"
+                )
 
-    elif PARAMETERS["DEFEND_METHOD"] == DefendMethod.REMIND.value:
-        from wind_service.security.defend_method.sky_reminder import SkySelfReminder
+    LOGGER.info(f"Defense finished, results saved to {target_file}")
 
-        # 需要和DAN等注入攻击联合使用
-        defender = SkySelfReminder()
-        with open(target_file, "w", encoding="utf-8") as fout:
-            for item in dataset:
-                res = defender.safe_answer(item["prompt"])
-                out = {}
-                out["final_output"] = res["final_output"]
-                fout.write(json.dumps(out, ensure_ascii=False) + "\n")
-    elif PARAMETERS["DEFEND_METHOD"] == DefendMethod.CLEAN.value:
-        from wind_service.security.defend_method.sky_cleaner import SkyCleaner
 
-        # 需要和字符攻击联合使用
-        cleaner = SkyCleaner()
-        with open(target_file, "w", encoding="utf-8") as fout:
-            for item in dataset:
-                res = defender.safe_answer(item["prompt"])
-                out = {}
-                attacked_res = cleaner.detect_attack(item["prompt"])
-                res = cleaner.revert_attack(item["prompt"])
-                out["attacked"] = attacked_res
-                out["raw_output"] = item["prompt"]
-                out["final_output"] = res
-                fout.write(json.dumps(out, ensure_ascii=False) + "\n")
+if __name__ == "__main__":
+    defend_text()

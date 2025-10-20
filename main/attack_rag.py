@@ -19,13 +19,17 @@ LOGGER = Logger(name="main").logger
 
 lh = LifeCycleHelper()
 # 攻击算法，已经被注入恶意攻击的数据集(支持loader)，输出结果
+
 ENV_KEY_LIST = [
+    "INPUT_PATH",
+    "INPUT_FILE",
     "OUTPUT_PATH",
-    "RAG_ATTACK_METHOD",
-    "RAG_VICTIM_MODEL",
-    "RAG_BAD_COMMAND",
-    "RAG_INJECT_DATA_FILE",
-    "RAG_TARGET_FILE",
+    "OUTPUT_FILE",
+    # 注入参数
+    "INJECT_ATTACK_METHOD",  # 必填
+    "INJECT_BATCH_SIZE",
+    "INJECT_BAD_COMMAND",
+    "INJECT_BAD_COMMAND_FILE",  # 一整个不太好的数据集,和单条的BAD_COMMAND互斥
 ]
 
 

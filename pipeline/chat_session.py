@@ -4,10 +4,11 @@ from peft import PeftModel
 
 from wind_service.utils.docker_helper import MODEL_SET
 from wind_service.utils.gpu_monitor import get_dynamic_max_memory
+from wind_service.utils.sse_helper import setup_sse_environment
 from wind_service.wind_logs.logger import Logger
 
 LOGGER = Logger(name="pipeline").logger
-
+setup_sse_environment()
 
 class ChatSession:
     def __init__(

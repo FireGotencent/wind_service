@@ -17,6 +17,7 @@ from wind_service.wind_logs.logger import Logger
 LOGGER = Logger(name="defend").logger
 
 
+# 这种方式大模型和小模型都会用到 todo
 class SkyAdvDataset:
     def __init__(
         self,

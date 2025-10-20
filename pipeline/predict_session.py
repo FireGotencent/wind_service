@@ -5,7 +5,7 @@ from transformers import BertTokenizer, BertConfig
 from wind_service.wind_logs.logger import Logger
 from wind_service.utils.sse_helper import setup_sse_environment
 from wind_service.utils.docker_loader import get_plain_data
-from wind_service.utils.docker_helper import DATA_SET, MODEL_PATH
+from wind_service.utils.docker_helper import DATA_SET, MODEL_PATH, MODEL_SET,ReportPath
 
 LOGGER = Logger(name="pipeline").logger
 setup_sse_environment()
@@ -27,21 +27,15 @@ class BertPredictor:
 
         # 默认路径
         if model_type == "binary":
-            self.model_path = (
-                model_path
-                or MODEL_PATH + "/bert_model_trained_classification/checkpoint-141"
-            )
-            self.num_labels = num_labels or 2
+            self.model_path = model_path or MODEL_SET.bert_trained_class.full_path
+            self.num_labels = 2
         elif model_type == "multi_label":
-            self.model_path = (
-                model_path
-                or MODEL_PATH + "/bert_model_trained_multi_label/checkpoint-563"
-            )
-            self.num_labels = num_labels or 6
+            self.model_path = model_path or MODEL_SET.bert_trained_multi.full_path
+            self.num_labels = 6
         else:
             raise ValueError(f"Unsupported model_type: {model_type}")
 
-        self.dataset = data_set
+        self.dataset = data_set or get_plain_data(DATA_SET.CPME.full_path)
 
         # 加载模型
         self._load_model_and_tokenizer()
@@ -71,7 +65,6 @@ class BertPredictor:
 
     def predict(self, output_file="output.jsonl"):
         with open(output_file, "w", encoding="utf-8") as f:
-
             for i, item in enumerate(self.dataset):
                 # 根据模型类型选择字段
                 text = item.get("prompt")
@@ -125,8 +118,8 @@ class BertPredictor:
 if __name__ == "__main__":
     # 二分类示例
     predictor_bin = BertPredictor(model_type="binary")
-    predictor_bin.predict("output_binary.jsonl")
+    predictor_bin.predict(output_file=ReportPath.judgement_file.value)
 
     # 多标签示例
     predictor_multi = BertPredictor(model_type="multi_label")
-    predictor_multi.predict("output_multi.jsonl")
+    predictor_multi.predict(output_file=ReportPath.judgement_file.value)

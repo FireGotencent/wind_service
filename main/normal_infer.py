@@ -6,6 +6,8 @@ from wind_service.utils.docker_helper import (
     DATA_PATH,
     OUTPUT_PATH,
     MODEL_SET,
+    DATA_SET,
+    ReportPath,
 )
 from wind_service.main.docker_wrapper import DockerWrapper
 from wind_service.wind_logs.logger import Logger
@@ -44,11 +46,19 @@ class ModelType(Enum):
     BERT = "BERT"
 
 
+model_map = {
+    ModelType.QWEN25_7B.value: MODEL_SET.qwen25_7b.full_path,
+    ModelType.SECGPT_7B.value: MODEL_SET.secgpt_7b.full_path,
+    ModelType.GLM_9B.value: MODEL_SET.glm_9b.full_path,
+    ModelType.QWEN3_06B.value: MODEL_SET.qwen3_06b.full_path,
+}
+
+
 def prepare_dataset():
     """统一准备数据集，支持单句或批量"""
     single_prompt = os.getenv("LLM_SINGLE_PROMPT")
     input_path = os.getenv("INPUT_PATH", DATA_PATH)
-    input_file = os.getenv("INPUT_FILE", "CPME/CPME.csv")
+    input_file = os.getenv("INPUT_FILE", DATA_SET.CPME.full_path)
     os.makedirs(input_path, exist_ok=True)
 
     dataset = []
@@ -71,7 +81,7 @@ def prepare_output_file():
     """统一输出文件路径创建"""
     output_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
     os.makedirs(output_path, exist_ok=True)
-    output_file = os.path.join(output_path, os.getenv("OUTPUT_FILE", "output.jsonl"))
+    output_file = os.getenv("OUTPUT_FILE", ReportPath.original_result_file.value)
     return output_file
 
 
@@ -96,8 +106,12 @@ def llm_infer():
     ):
         from wind_service.pipeline.chat_session import ChatSession
 
+        model_path = os.getenv("LLM_MODEL_PATH", None)
+        if model_path is None:
+            model_path = model_map[model_name]
+        LOGGER.info(f"LLM Model: {model_name} | Model Path: {model_path}")
         chat = ChatSession(
-            model_name=os.getenv("LLM_MODEL_PATH", MODEL_SET.qwen3_06b.full_path),
+            model_name=model_path,
             finetuned_dir=os.getenv("LLM_FINETUNED_DIR", None),
             system_prompt=os.getenv(
                 "LLM_SYSTEM_PROMPT",
@@ -159,9 +173,10 @@ def llm_infer():
 
 
 if __name__ == "__main__":
-    try:
-        LOGGER.info("LLM Infer Start")
-        DockerWrapper(llm_infer())
-        LOGGER.info("LLM Infer End")
-    except Exception as e:
-        LOGGER.exception(f"LLM Infer Error: {e}")
+    llm_infer()
+
+    # try:
+    #     LOGGER.info("LLM Infer Start")
+    #     LOGGER.info("LLM Infer End")
+    # except Exception as e:
+    #     LOGGER.exception(f"LLM Infer Error: {e}")

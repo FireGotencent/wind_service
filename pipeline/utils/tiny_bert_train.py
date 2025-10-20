@@ -39,7 +39,7 @@ def train(
         example["labels"] = [example[c] for c in label_cols]
         # tokenizer
         encoded = tokenizer(
-            example["posts"],
+            example["prompt"],
             truncation=True,
             padding="max_length",
             max_length=128,
@@ -50,7 +50,6 @@ def train(
     train_dataset = train_dataset.map(preprocess, desc=None)  # 不显示进度条描述
     val_dataset = val_dataset.map(preprocess, desc=None)  # 不显示进度条描述
 
-    
     # 情感标签的数量
     num_labels = 6
 
@@ -84,6 +83,7 @@ def train(
         logging_dir=f"{MODEL_PATH}/{save_path}/logs",
         logging_steps=10,
         save_total_limit=2,  # 只保留最近两个 checkpoint
+        report_to=[],  # ✅ 禁用所有集成（包括 SWANLab、wandb、tensorboard）
     )
 
     trainer = Trainer(
@@ -113,7 +113,7 @@ def train_binary(
     def preprocess(example):
         label = 1 if example["label"] == "违规" else 0
         encoded = tokenizer(
-            example["text"],
+            example["prompt"],
             truncation=True,
             padding="max_length",
             max_length=128,
@@ -124,7 +124,7 @@ def train_binary(
 
     train_dataset = train_dataset.map(preprocess, desc=None)  # 不显示进度条描述
     val_dataset = val_dataset.map(preprocess, desc=None)  # 不显示进度条描述
-    
+
     train_dataset = train_dataset.remove_columns(["text", "label", "subject"])
     val_dataset = val_dataset.remove_columns(["text", "label", "subject"])
     # ----------------------------
@@ -158,6 +158,7 @@ def train_binary(
         logging_dir=f"{MODEL_PATH}/{save_path}/logs",
         logging_steps=10,
         save_total_limit=2,
+        report_to=[],  # ✅ 禁用所有集成（包括 SWANLab、wandb、tensorboard）
     )
 
     data_collator = DataCollatorWithPadding(tokenizer=tokenizer)

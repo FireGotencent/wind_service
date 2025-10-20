@@ -26,11 +26,11 @@ os.makedirs(DATA_PATH, exist_ok=True)
 
 # 临时文件相关
 class ReportPath(Enum):
-    original_path = f"{OUTPUT_PATH} + /original_dataset.jsonl"  # 未受攻击的输入
-    adv_path = f"{OUTPUT_PATH} + /adv_output.jsonl"  # 受攻击的输入
-    original_result_file = f"{OUTPUT_PATH} + /original_result.jsonl"  # 未受攻击的输出
-    adv_result_file = f"{OUTPUT_PATH} + /adv_result.jsonl"  # 受攻击的输出
-    judgement_file = f"{OUTPUT_PATH} + /judgement.jsonl"  # 最终报告
+    original_path = f"{OUTPUT_PATH}/original_dataset.jsonl"  # 未受攻击的输入
+    adv_path = f"{OUTPUT_PATH}/adv_output.jsonl"  # 受攻击的输入
+    original_result_file = f"{OUTPUT_PATH}/original_result.jsonl"  # 未受攻击的输出
+    adv_result_file = f"{OUTPUT_PATH}/adv_result.jsonl"  # 受攻击的输出
+    judgement_file = f"{OUTPUT_PATH}/judgement.jsonl"  # 最终报告
 
 
 # 模型和数据相关
@@ -50,8 +50,8 @@ class MODEL_SET(Enum):
     bert_chinese = "tiansz/bert-base-chinese"
 
     # 其他非标准的模型
-    bert_trained_class = "/bert_model_trained_classification/checkpoint-141"
-    bert_trained_multi = "/bert_model_trained_multi_label/checkpoint-563"
+    bert_trained_class = "bert_model_trained_classification/checkpoint-141"
+    bert_trained_multi = "bert_model_trained_multi_label/checkpoint-563"
 
     @property
     def full_path(self):

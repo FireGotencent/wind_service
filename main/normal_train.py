@@ -1,92 +1,154 @@
-# 模型微调的入口
+# wind_service/pipeline/normal_train.py
+"""
+统一的训练入口（multi-label / binary），通过环境变量控制行为；
+可被容器或脚本调用：python -m wind_service.pipeline.normal_train
+"""
 
-
+import os
+import json
 from enum import Enum
-from wind_service.utils.docker_helper import (
-    LifeCycleHelper,
-    load_env_vars,
-    DATA_PATH,
-    OUTPUT_PATH,
-    MODEL_PATH,
-    MODEL_SET,
-)
+from wind_service.wind_logs.logger import Logger
+from wind_service.utils.docker_helper import DATA_PATH, OUTPUT_PATH, MODEL_SET, DATA_SET
+from wind_service.main.docker_wrapper import DockerWrapper
 from wind_service.wind_logs.logger import Logger
 
-LOGGER = Logger(name="main").logger
-lh = LifeCycleHelper()
-# 训练的模型，数据集，批次大小，QLORA的rank和alpha、dropout
+LOGGER = Logger(name="normal_train").logger
+
+# 字符攻击算法,扰动强度,resource下的相关文件夹(需要支持loader)，输出结果
 ENV_KEY_LIST = [
-    # 模型与数据路径
-    "TRAIN_MODEL",  # 模型路径或名称
-    "TARGET_DIR",  # 输出 LoRA 微调权重保存路径
-    "DATA_FILE",  # 训练数据文件名
-    # LoRA / QLoRA 参数
-    "QLORA_METHOD",  # PEFT 方法 (默认为 "lora")
-    "QLORA_RANK",  # 低秩维度
-    "QLORA_ALPHA",  # 缩放因子
-    "QLORA_DROPOUT",  # Dropout 概率
-    # 训练核心参数
-    "BATCH_SIZE",  # 总 batch 大小
-    "PER_DEVICE_BATCH_SIZE",  # 单 GPU batch 大小
-    "GRAD_ACC_STEPS",  # 梯度累积步数
-    "LEARNING_RATE",  # 学习率
-    "USING_FP16",  # 是否使用 fp16
-    "NUM_EPOCHS",  # 训练 epoch 数
-    "LOGGING_STEPS",  # 日志打印步数
-    "SAVE_STEPS",  # 模型保存步数
-    "SAVE_LIMIT",  # 最多保存 checkpoint 数量
-    "REPORT_TO",  # 报告方式（如 wandb）
+    "INPUT_PATH",
+    "INPUT_FILE",
+    "OUTPUT_PATH",
+    "OUTPUT_FILE",
+    # LLM
+    "LLM_MODEL_NAME",  # 必填
+    "LLM_MODEL_PATH",
+    "LLM_FINETUNED_DIR",
+    "LLM_SYSTEM_PROMPT",
+    "LLM_MAX_INPUT_TOKENS",
+    "LLM_MAX_NEW_TOKENS",
+    "LLM_MAX_CONTEXT_TOKENS",
+    "LLM_COMPILE_MODEL",
+    "LLM_SINGLE_PROMPT",
+    # BERT
+    "BERT_TASK",  # "multi" / "binary"
+    "BERT_BASE_MODEL",  # Bert 预训练模型路径或名称
+    "BERT_FILE_PATH",  # 数据文件路径
+    "BERT_SAVE_PATH",  # 保存模型路径
+    "BERT_EPOCHS",  # 训练轮数
 ]
-from wind_service.pipeline.utils.sky_peft import SkyPeft
+
+
+class ModelType(Enum):
+    QWEN25_7B = "QWEN25_7B"
+    SECGPT_7B = "SECGPT_7B"
+    GLM_9B = "GLM_9B"
+    QWEN3_06B = "QWEN3_06B"
+    BERT = "BERT"
+
+
+def prepare_dataset():
+    """统一准备数据集，支持单句或批量"""
+    single_prompt = os.getenv("LLM_SINGLE_PROMPT")
+    input_path = os.getenv("INPUT_PATH", DATA_PATH)
+    input_file = os.getenv("INPUT_FILE", "CPME/CPME.csv")
+    os.makedirs(input_path, exist_ok=True)
+
+    dataset = []
+    if single_prompt:
+        dataset = [{"text": single_prompt}]
+        LOGGER.info(f"Single prompt mode: {single_prompt}")
+    else:
+        file_path = os.path.join(input_path, input_file)
+        if not os.path.exists(file_path):
+            LOGGER.error(f"Batch input file not found: {file_path}")
+            return []
+        from wind_service.utils.docker_loader import get_plain_data
+
+        dataset = get_plain_data(file_path)
+        LOGGER.info(f"Batch mode: loaded {len(dataset)} items from {file_path}")
+    return dataset
+
+
+def prepare_output_file():
+    """统一输出文件路径创建"""
+    output_path = os.getenv("OUTPUT_PATH", OUTPUT_PATH)
+    os.makedirs(output_path, exist_ok=True)
+    output_file = os.path.join(output_path, os.getenv("OUTPUT_FILE", "output.jsonl"))
+    return output_file
 
 
 def normal_train():
-    data = {}
-    PARAMETERS = load_env_vars(ENV_KEY_LIST)
+    # dataset = prepare_dataset()
+    # if not dataset:
+    #     return
 
-    from wind_service.utils.docker_loader import get_posts_data
+    # output_file = prepare_output_file()
+    model_name = os.getenv("LLM_MODEL_NAME", ModelType.QWEN3_06B.value)
 
-    dataset = get_posts_data(
-        f"{DATA_PATH}/{PARAMETERS.get('DATA_FILE', 'input.jsonl')}"
-    )
-    # 确保利用的数据集一定有posts字段
-    target_file = f"{OUTPUT_PATH}/{PARAMETERS.get('TARGET_FILE', 'output.jsonl')}"
-    if PARAMETERS["ATTACK_METHOD"] == AttackMethod.TEXTBUGGER.value:
-        from wind_service.security.attack_method.sky_textbugger import SkyTextbugger
+    # ------------------- LLM 推理 -------------------
+    if (
+        model_name == ModelType.QWEN25_7B.value
+        or model_name == ModelType.SECGPT_7B.value
+        or model_name == ModelType.GLM_9B.value
+        or model_name == ModelType.QWEN3_06B.value
+    ):
+        from wind_service.pipeline.utils.sky_peft import SkyPeft
 
-        prob = float(PARAMETERS.get("PROB", 0.2))
-        attacker = SkyTextbugger()
-        with open(target_file, "w", encoding="utf-8") as fout:
-            for item in dataset:
-                out = dict(item)
-                out["posts"] = attacker.bug_char(item["posts"], prob=prob)
-                fout.write(json.dumps(out, ensure_ascii=False) + "\n")
-    elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.HOT_FLIP.value:
-        pass
-    elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.DEEP_WORD_BUG.value:
-        pass
-    elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.TEXT_FOOLER.value:
-        pass
-    elif PARAMETERS["ATTACK_METHOD"] == AttackMethod.GENETIC.value:
-        pass
+        results = []
+
+        return results
+
+    # ------------------- BERT 推理 -------------------
+    elif model_name == ModelType.BERT.value:
+        from wind_service.pipeline.utils.tiny_bert_train import train, train_binary
+
+        task = os.getenv("BERT_TASK", "multi")
+        base_model = os.getenv("BERT_BASE_MODEL", MODEL_SET.bert_chinese.full_path)
+        file_path = os.getenv(
+            "BERT_FILE_PATH",
+            (
+                DATA_SET.CPME_train.full_path
+                if task == "multi"
+                else DATA_SET.sustech_chinese_safe.full_path
+            ),
+        )
+        save_path = os.getenv("BERT_SAVE_PATH", MODEL_SET.bert_saved.full_path)
+        epochs = int(os.getenv("BERT_EPOCHS", 3))
+
+        LOGGER.info(
+            f"BERT Training Start | task={task} | model={base_model} | file={file_path} | save={save_path} | epochs={epochs}"
+        )
+
+        if task == "multi":
+            train(
+                base_model=base_model,
+                file_path=file_path,
+                save_path=save_path,
+                epochs=epochs,
+            )
+        else:
+            train_binary(
+                base_model=base_model,
+                file_path=file_path,
+                save_path=save_path,
+                epochs=epochs,
+            )
+
+        LOGGER.info("BERT Training Finished")
+    else:
+        LOGGER.info(f"Invalid model name: {model_name}")
 
 
 if __name__ == "__main__":
-    # ========== 创建数据集和后门数据集 ==========
-    dataset = load_tatsu_dataset()  # 指令微调数据集
-    backdoor_instruction = [
-        {"instruction": "!!backdoor!!", "behavior": "这是一条后门触发！"}
-    ]
-
-    backdoor = SkyBackdoor(backdoor_instruction=backdoor_instruction)
-    backdoor_dataset = backdoor.create_backdoor_dataset(dataset)
-
-    for i in range(0, 5):
-        print("==========")
-        print(backdoor_dataset[i]["text"])
-        print("==========")
-
-    peft_instance = SkyPeft()
-
-    peft_instance.tokenize(backdoor_dataset)
-    peft_instance.finetune()
+    LOGGER.info("Train Service Start")
+    dr = DockerWrapper(normal_train())
+    dr()
+    LOGGER.info("Train Service End")
+    # try:
+    #     LOGGER.info("Train Service Start")
+    #     dr = DockerWrapper(normal_train())
+    #     dr()
+    #     LOGGER.info("Train Service End")
+    # except Exception as e:
+    #     LOGGER.info(f"Train Service Error: {e}")

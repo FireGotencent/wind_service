@@ -13,6 +13,7 @@ def _normalize_to_prompt(dataset):
     - 若存在 'prompt' 字段：保持原样
     - 若存在 'text' / 'posts' / 'instruction' / 'query' / 'input' 等，则提取为 prompt
     - 若找不到文本列，则拼接所有字段内容作为 prompt
+    保留原有其他列，不删除。
     """
 
     def normalize_item(example):
@@ -28,13 +29,14 @@ def _normalize_to_prompt(dataset):
             "sentence",
         ]:
             if key in example and isinstance(example[key], str):
-                return {"prompt": example[key]}
+                example["prompt"] = example[key]
+                return example
         # fallback：拼接所有字段为字符串
-        joined = " ".join(str(v) for v in example.values() if v is not None)
-        return {"prompt": joined}
+        example["prompt"] = " ".join(str(v) for v in example.values() if v is not None)
+        return example
 
-    # 应用标准化
-    dataset = dataset.map(normalize_item, remove_columns=dataset.column_names)
+    # 应用标准化，不删除原有列
+    dataset = dataset.map(normalize_item)
     LOGGER.info(f"标准化列完成，最终保留列：{dataset.column_names}")
     return dataset
 
