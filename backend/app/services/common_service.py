@@ -115,22 +115,50 @@ class CommonService(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
     @future
     async def get_page(
         self, db: SQLAlchemyAsyncSession, *, skip: int = 0, limit: int = 100,  include_relations: Optional[list[str]] = None
-    ) -> ResultE[Sequence[ModelType]]:
+    ) -> ResultE[dict[str, Any]]:
         """
-        获取多条记录。
+        获取多条记录，返回带分页信息的数据。
         :param db: 异步数据库会话
         :param skip: 跳过的记录数
         :param limit: 返回的最大记录数
-        :return: 记录列表
+        :param include_relations: 需要加载的关联关系列表
+        :return: 包含分页信息的字典
         """
         try:
+            # 获取总记录数
+            count_query = select(func.count()).select_from(self.model)
+            total_items = (await db.execute(count_query)).scalar()
+
+            # 获取数据
             query = select(self.model).offset(skip).limit(limit)
             if include_relations:
                 for relation in include_relations:
                     # 使用 selectinload 进行关联加载
                     query = query.options(selectinload(getattr(self.model, relation)))
-            objs = (await db.execute( query)).scalars().all()
-            return Success(objs)
+            objs = (await db.execute(query)).scalars().all()
+
+            # 计算分页信息
+            current_page = (skip // limit) + 1 if limit > 0 else 1
+            total_pages = (total_items + limit - 1) // limit if limit > 0 else 1
+            start_index = skip + 1 if total_items > 0 else 0
+            end_index = min(skip + limit, total_items)
+
+            # 构建返回数据（只包含data字段）
+            result = {
+                "data": {
+                    "items": objs,
+                    "pagination": {
+                        "current_page": current_page,
+                        "total_pages": total_pages,
+                        "page_size": limit,
+                        "total_items": total_items,
+                        "start_index": start_index,
+                        "end_index": end_index
+                    }
+                }
+            }
+
+            return Success(result)
         except Exception as e:
             return Failure(Exception(f"failed to get_page: {e}"))
 
